@@ -1,4 +1,5 @@
 import { clock, shortDay } from "./schedule.ts";
+import { reviewsHtml, REVIEWS } from "./reviews.ts";
 import { addonPrice, escapeHtml as esc, isCurrent, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
 
 /** Facts read live from the calendar and settings. nextOpen is a "YYYY-MM-DDTHH:MM" start time. */
@@ -128,8 +129,9 @@ ${quickHtml(c, today)}
         <figcaption><b>Chevy Malibu</b> Back seat and floor <a href="https://www.instagram.com/reel/DSf1b5NEiAX/" target="_blank" rel="noopener">Watch the video</a></figcaption>
       </figure>
   </div>
-  <div class="wrap nudge"><p>Your car could be next.</p><a class="btn btn-book" href="/book/">See open times</a></div>
 </section>
+
+${reviewsHtml(REVIEWS)}
 
 <section id="packages" class="packages">
   <div class="wrap">
@@ -154,7 +156,7 @@ ${quickHtml(c, today)}
 </section>
 
 <section class="wrap split">
-  <div class="split-photo"><img src="/img/rinse.webp" width="710" height="840" loading="lazy" alt="Rinsing the hood of a white Corvette with a pressure washer"></div>
+  <div class="split-photo"><video id="wash" muted loop playsinline preload="none" poster="/img/wash-still.webp" width="540" height="524" data-animated="/video/wash.webp" aria-label="Foaming, rinsing and finishing a white Corvette in a driveway"><source src="/video/wash.mp4" type="video/mp4"></video></div>
   <div>
     <h2>You don't have to go anywhere.</h2>
     <ol class="steps">
@@ -166,9 +168,7 @@ ${quickHtml(c, today)}
   </div>
 </section>
 
-<section id="reviews" class="wrap reviews">
-  <div class="score"><strong>4.5</strong><span>out of 5 on Yelp, from 21 reviews</span></div>
-  <blockquote><p>“Rey went above and beyond getting my car cleaned.”</p><cite>Robert Q., on Yelp</cite><a class="btn btn-book" href="/book/">Book my detail</a></blockquote>
+<section class="wrap">
   <div class="cars">
     <img src="/img/g-porsche.webp" loading="lazy" width="710" height="680" alt="White Porsche 911 with gold wheels, detailed by Rey">
     <img src="/img/g-harley.webp" loading="lazy" width="710" height="680" alt="Grey Harley-Davidson with polished chrome, detailed by Rey">
@@ -207,10 +207,9 @@ ${quickHtml(c, today)}
 </main>
 <footer>
   <div class="foot">
-    <a class="logo" href="/" aria-label="ReyisMobile home"></a>
-    <p><a href="tel:+17143415326">(714) 341-5326</a><br>7 days a week, 8 AM–7 PM</p>
-    <p><a href="https://www.instagram.com/reyismobile" target="_blank" rel="noopener">Instagram</a><br><a href="https://www.facebook.com/share/1AHxoWXDBV/" target="_blank" rel="noopener">Facebook</a></p>
-    <p>© 2026 ReyisMobile<br><a href="/privacy/">Privacy</a></p>
+    <div><a class="logo" href="/" aria-label="ReyisMobile home"></a><p><a href="tel:+17143415326">(714) 341-5326</a><br>7 days a week, 8 AM–7 PM</p></div>
+    <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
+    <div class="foot-end"><p class="social"><a href="https://www.instagram.com/reyismobile" target="_blank" rel="noopener" aria-label="ReyisMobile on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"/></svg></a><a href="https://www.facebook.com/share/1AHxoWXDBV/" target="_blank" rel="noopener" aria-label="ReyisMobile on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M13.6 21.5v-8h2.7l.5-3.3h-3.2V8.100c0-1 .4-1.700 1.800-1.700H17V3.600c-.3 0-1.300-.1-2.400-.1-2.500 0-4.200 1.500-4.200 4.200v2.500H7.600v3.300h2.800v8z"/></svg></a></p><p>© 2026 ReyisMobile, <a href="/privacy/">Privacy</a></p></div>
   </div>
 </footer>
 <div class="bar"><a class="btn btn-book" href="/book/">Book</a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
@@ -219,6 +218,25 @@ const button = document.querySelector(".menu-btn"), menu = document.getElementBy
 const show = (open) => { button.setAttribute("aria-expanded", open); menu.classList.toggle("open", open); };
 button.onclick = () => show(button.getAttribute("aria-expanded") !== "true");
 menu.onclick = () => show(false);
+
+// iPhones in Low Power Mode refuse to start any video. An animated picture still moves there, so it takes over.
+const wash = document.getElementById("wash");
+const swap = () => {
+  if (!wash.isConnected) return;
+  const picture = new Image(540, 524);
+  picture.alt = wash.getAttribute("aria-label");
+  picture.src = wash.dataset.animated;
+  wash.replaceWith(picture);
+};
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  new IntersectionObserver((seen, observer) => {
+    if (!seen.some((s) => s.isIntersecting)) return;
+    observer.disconnect();
+    wash.muted = true;
+    wash.play().catch(swap);
+    setTimeout(() => { if (wash.paused) swap(); }, 2500);
+  }, { rootMargin: "300px" }).observe(wash);
+}
 </script>
 </body>
 </html>
