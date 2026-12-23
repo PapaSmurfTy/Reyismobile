@@ -131,7 +131,7 @@ ${bannerHtml(banner, today)}
     ${nextOpenHtml(live)}
     <ul class="facts"><li>★ 4.5 on Yelp, 21 reviews</li><li>Fully insured</li><li>7 days, 8 AM–7 PM</li></ul>
   </div>
-  <div class="hero-photo"><picture><source media="(max-width: 540px)" srcset="/img/vette-blue.webp" width="1000" height="1454"><source media="(min-width: 541px) and (max-width: 760px)" srcset="/img/mazda-wide.webp" width="798" height="430"><img src="/img/vette.webp" width="887" height="1290" fetchpriority="high" alt="Shiny car parked in a driveway"></picture></div>
+  <div class="hero-photo"><picture><source media="(min-width: 541px) and (max-width: 760px)" srcset="/img/mazda-wide.webp" width="798" height="430"><img src="/img/vette-blue.webp" width="1000" height="1454" fetchpriority="high" alt="Shiny car parked in a driveway"></picture></div>
 </section>
 ${quickHtml(c, today)}
 </div>
