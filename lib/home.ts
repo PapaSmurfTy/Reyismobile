@@ -130,7 +130,7 @@ ${bannerHtml(banner, today)}
     ${nextOpenHtml(live)}
     <ul class="facts"><li>★ 4.5 on Yelp, 21 reviews</li><li>Fully insured</li><li>7 days, 8 AM–7 PM</li></ul>
   </div>
-  <div class="hero-photo"><img src="/img/vette.webp" width="887" height="1290" fetchpriority="high" alt="Red Corvette C8 detailed by Rey, parked in a driveway"></div>
+  <div class="hero-photo"><picture><source media="(max-width: 760px)" srcset="/img/mazda-wide.webp" width="798" height="430"><img src="/img/vette.webp" width="887" height="1290" fetchpriority="high" alt="A car Rey just detailed, parked and shining"></picture></div>
 </section>
 ${quickHtml(c, today)}
 </div>
