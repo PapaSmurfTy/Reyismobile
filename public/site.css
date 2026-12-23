@@ -156,5 +156,13 @@ label.f { font-weight: 700; font-size: 17px; } .f input, .f select, .f textarea 
   .card { padding: 20px 16px; border-radius: 20px; } .fields, .pills { grid-template-columns: 1fr; } .times { grid-template-columns: repeat(3, 1fr); gap: 8px; } .times button { font-size: 16px; padding: 0 2px; } .cal { gap: 4px 2px; }
   .book-wrap { padding: 0 12px; } .book-wrap > h1, .book-wrap > p:not(.err) { padding-inline: 8px; }
 }
-@media (max-width: 360px) { .vip-text h2 { font-size: 30px; } .hero .btn { padding: 0 4px; font-size: 17px; } .vip-plans article { padding-inline: 20px; } .vip-plans .btn { padding: 0 6px; font-size: 17px; } .bar .btn { font-size: 16px; } .bar .btn-book { gap: 5px; } .nudge p { font-size: 24px; } .score span { font-size: 17px; } }
+/* On phones the Corvette sits behind the top of the page. The paint is recolored to match the site, so this photo is never shown as a job Rey did. Its edges fade into the background. */
+.phone-only { display: none; }
+@media (max-width: 540px) {
+  .big-only { display: none; } .phone-only { display: block; }
+  .hero { position: relative; } .hero-text { position: relative; z-index: 1; } .hero .actions { margin-top: 66vw; }
+  .hero-photo { position: absolute; left: 0; right: 0; bottom: 44px; }
+  .hero-photo img { border-radius: 0; box-shadow: none; --fade: linear-gradient(transparent 20%, #0004 36%, #000 56%, #000 87%, transparent); -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+}
+@media (max-width: 360px) { h1 { font-size: 38px; } .vip-text h2 { font-size: 30px; } .hero .btn { padding: 0 4px; font-size: 17px; } .vip-plans article { padding-inline: 20px; } .vip-plans .btn { padding: 0 6px; font-size: 17px; } .bar .btn { font-size: 16px; } .bar .btn-book { gap: 5px; } .nudge p { font-size: 24px; } .score span { font-size: 17px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

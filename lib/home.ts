@@ -125,12 +125,13 @@ ${bannerHtml(banner, today)}
 <section class="hero">
   <div class="hero-text">
     <h1>Your car, detailed in your driveway.</h1>
-    <p>Rey comes to your home or office in Riverside, Corona, Moreno Valley and nearby. Pick a package, pick a time, and stay put.</p>
+    <p class="big-only">Rey comes to your home or office in Riverside, Corona, Moreno Valley and nearby. Pick a package, pick a time, and stay put.</p>
+    <p class="phone-only">Rey comes to you in Riverside, Corona, Moreno Valley and nearby.</p>
     <div class="actions"><a class="btn btn-book" href="/book/">Book my detail</a><a class="btn btn-white" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text Rey</a></div>
     ${nextOpenHtml(live)}
     <ul class="facts"><li>★ 4.5 on Yelp, 21 reviews</li><li>Fully insured</li><li>7 days, 8 AM–7 PM</li></ul>
   </div>
-  <div class="hero-photo"><picture><source media="(max-width: 760px)" srcset="/img/mazda-wide.webp" width="798" height="430"><img src="/img/vette.webp" width="887" height="1290" fetchpriority="high" alt="A car Rey just detailed, parked and shining"></picture></div>
+  <div class="hero-photo"><picture><source media="(max-width: 540px)" srcset="/img/vette-blue.webp" width="1000" height="1454"><source media="(min-width: 541px) and (max-width: 760px)" srcset="/img/mazda-wide.webp" width="798" height="430"><img src="/img/vette.webp" width="887" height="1290" fetchpriority="high" alt="Shiny car parked in a driveway"></picture></div>
 </section>
 ${quickHtml(c, today)}
 </div>
