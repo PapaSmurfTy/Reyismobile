@@ -34,16 +34,16 @@ section[id], #questions { scroll-margin-top: 24px; }
 .nav { display: flex; align-items: center; gap: 34px; padding: 20px var(--edge); position: relative; z-index: 3; }
 .nav nav { display: flex; gap: 34px; margin-left: auto; } .nav nav a { text-decoration: none; font-weight: 600; font-size: 17px; padding: 10px 0; }
 .nav nav a:hover { text-decoration: underline; }
-.nav .btn { min-height: 48px; font-size: 17px; padding: 0 24px; }
+.nav .btn { white-space: nowrap; min-height: 48px; font-size: 17px; padding: 0 24px; }
 .logo { display: block; width: 255px; aspect-ratio: 1582 / 459; background: linear-gradient(100deg, #0a4b80, #0a6a55); -webkit-mask: url(/logo.svg) center / contain no-repeat; mask: url(/logo.svg) center / contain no-repeat; }
 .menu-btn { display: none; }
 
-.hero { display: grid; grid-template-columns: 1fr minmax(0, 46%); gap: 56px; padding: 22px 0 0 var(--edge); align-items: center; }
+.hero { display: grid; grid-template-columns: 1fr auto; gap: 56px; padding: 10px var(--edge) 0; align-items: center; }
 .hero-text p { font-size: 21px; margin: 24px 0 32px; max-width: 31em; }
 .next { font-weight: 600; } .hero-text .next { font-size: 18px; margin: 16px 0 0; }
 .facts { list-style: none; padding: 0; margin-top: 28px; display: flex; flex-wrap: wrap; gap: 4px 26px; font-weight: 600; font-size: 17px; }
-.hero-photo { height: 560px; border-radius: 44px 0 0 44px; overflow: hidden; }
-.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; }
+/* The photo keeps its own shape, so no part of the car is cropped. */
+.hero-photo img { width: clamp(340px, 34vw, 440px); border-radius: 32px; box-shadow: 0 22px 50px #0a335030; }
 .quick { margin: 40px var(--edge) 0; background: #ffffffe0; border-radius: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); padding: 12px; }
 .quick a { padding: 14px 20px; border-radius: 16px; text-decoration: none; line-height: 1.35; } .quick a:hover { background: #fff; }
 .quick b { font: 700 22px Bricolage; display: block; } .quick strong { font: 800 40px/1.15 Bricolage; letter-spacing: -.02em; display: block; } .quick span { font-size: 16px; }
@@ -129,7 +129,7 @@ label.f { font-weight: 700; font-size: 17px; } .f input, .f select, .f textarea 
 .err { background: #ffe4dd; color: #7d1f0c; border-radius: 12px; padding: 12px 16px; font-weight: 600; margin-top: 14px; }
 .done .btn { margin-top: 20px; }
 
-@media (max-width: 1100px) { .vip-grid, .two { grid-template-columns: 1fr; gap: 44px; } .nav nav { gap: 22px; } .cars { grid-template-columns: repeat(3, 1fr); } .hero { gap: 36px; } }
+@media (max-width: 1100px) { .quick { grid-template-columns: 1fr 1fr; } .vip-grid, .two { grid-template-columns: 1fr; gap: 44px; } .nav nav { gap: 22px; } .cars { grid-template-columns: repeat(3, 1fr); } .hero { gap: 36px; } }
 @media (max-width: 760px) {
   :root { --edge: 20px; }
   body { font-size: 17px; } .home { padding-bottom: 82px; } .lead { font-size: 18px; }
@@ -137,8 +137,8 @@ label.f { font-weight: 700; font-size: 17px; } .f input, .f select, .f textarea 
   .top { padding-bottom: 32px; } .nav { padding-block: 14px; justify-content: space-between; } .logo { width: 172px; } .nav-book { display: none; }
   .menu-btn { display: grid; place-items: center; width: 48px; height: 48px; margin-right: -10px; background: none; border: 0; color: var(--ink); cursor: pointer; } .menu-btn i { width: 28px; height: 18px; border-block: 3px solid; position: relative; } .menu-btn i::after { content: ""; position: absolute; inset: 4.5px 0 auto; height: 3px; background: currentColor; }
   .home .nav nav { display: none; position: absolute; top: 74px; left: 12px; right: 12px; margin: 0; background: #fff; border-radius: 20px; padding: 10px 22px; box-shadow: 0 18px 44px #0a335038; } .home .nav nav.open { display: grid; gap: 0; } .home .nav nav a { font-size: 20px; padding: 14px 0; } .home .nav nav a + a { border-top: 1px solid var(--line); }
-  .hero { display: block; padding: 14px 0 0 20px; } .hero-text { padding-right: 20px; } h1 { font-size: clamp(42px, 12.8vw, 54px); } .hero-text p { font-size: 18px; margin: 14px 0 18px; } .hero .btn { flex: 1; padding: 0 10px; }
-  .facts { gap: 2px 18px; font-size: 15px; margin: 16px 0 18px; } .hero-photo { height: 250px; border-radius: 28px 0 0 28px; }
+  .hero { display: block; padding-top: 14px; } h1 { font-size: clamp(42px, 12.8vw, 54px); } .hero-text p { font-size: 18px; margin: 14px 0 18px; } .hero .btn { flex: 1; padding: 0 10px; }
+  .facts { gap: 2px 18px; font-size: 15px; margin: 16px 0 18px; } .hero-photo img { width: 100%; border-radius: 24px; }
   .quick { margin-top: 20px; grid-template-columns: 1fr 1fr; padding: 8px; } .quick a { padding: 12px 14px; } .quick strong { font-size: 32px; } .quick b { font-size: 18px; } .quick span { font-size: 14px; display: block; }
   .results { padding: 64px 0 48px; } .pairs { padding-top: 24px; gap: 14px; } .pair-photos { border-radius: 18px; } .pair figcaption { font-size: 16px; }
   .packages, .vip, .extras, .last { padding-block: 64px; } .pkgs, .vip-plans, .split, .reviews-top { grid-template-columns: 1fr; } .pkgs { gap: 14px; margin-top: 26px; } .pkg { padding: 22px 20px 20px; }
