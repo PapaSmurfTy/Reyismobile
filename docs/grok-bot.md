@@ -14,7 +14,7 @@ The instant alert (the webhook) needs the Grok Bot app on a computer, because th
 
 1. In the Grok Bot app on a computer (version 0.53.0 or newer), ask your bot for a routine with a **webhook** trigger. Open the routine and copy the address and key from the trigger card.
 2. In Netlify, open the `reyismobile` project, then **Project configuration > Environment variables**. Add these and redeploy:
-   - `GROK_BOT_URL`: the webhook address from Grok
+   - `GROK_BOT_URL`: the webhook address from Grok (saved Dec 23; change it only if the routine is made again)
    - `GROK_BOT_SECRET`: the key from Grok. A signing secret that starts with `whsec_` works too.
    - `BOT_API_KEY`: already made and saved on Dec 23. Open it in Netlify to copy it.
 3. Give the bot the same `BOT_API_KEY`. Ask it to request the key with a secure secret card, and type it there. Don't paste it in the chat.
