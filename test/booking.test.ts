@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { NetlifyDB } from "@netlify/database-dev";
 import { parseBooking, usPhone } from "../lib/booking-input.ts";
 import { PACKAGES } from "../lib/catalog.ts";
-import { isOpen, openDays, riversideNow } from "../lib/schedule.ts";
+import { openTimes, riversideNow } from "../lib/schedule.ts";
 import * as store from "../lib/store.ts";
 
 const db = new NetlifyDB({ logger: () => {} });
@@ -20,6 +20,8 @@ const parsed = (over = {}) => {
   return r.value;
 };
 
+const insert = (over = {}, minutes = 240, deposit = 0) => store.insertBooking(parsed(over), minutes, 0, deposit);
+
 before(async () => {
   process.env.NETLIFY_DB_URL = await db.start();
   await db.applyMigrations("./netlify/database/migrations");
@@ -29,24 +31,35 @@ after(async () => {
   await db.stop();
 });
 
-test("jobs must finish by 7 PM", () => {
-  const open = (minutes: number) => openDays(minutes, NOW, [], [])[1].slots.filter((s) => s.open).map((s) => s.time);
-  assert.deepEqual(open(120), ["08:30", "11:00", "14:00", "17:00"]);
-  assert.deepEqual(open(300), ["08:30", "11:00", "14:00"]);
+const job = (from: string, to: string) => ({ start: `${DAY}T${from}`, end: `${DAY}T${to}` });
+
+test("times run from 8 AM and every job finishes by 7 PM", () => {
+  const simple = openTimes(DAY, 90, 0, NOW, []);
+  assert.equal(simple[0], "08:00");
+  assert.equal(simple.at(-1), "17:30");
+  assert.equal(openTimes(DAY, 300, 0, NOW, []).at(-1), "14:00");
 });
 
-test("a long job closes the times it runs into, with travel time", () => {
-  const busy = [{ start: `${DAY}T08:30`, end: `${DAY}T13:00` }];
-  assert.equal(isOpen(DAY, "11:00", 90, NOW, busy, []), false);
-  assert.equal(isOpen(DAY, "14:00", 90, NOW, busy, []), true);
+test("Ty's example: a 90 minute job at 3 PM reopens at 4:30, or at 5 with a 30 minute break", () => {
+  const plain = openTimes(DAY, 90, 0, NOW, [job("15:00", "16:30")]);
+  assert.ok(plain.includes("13:30") && !plain.includes("14:00") && !plain.includes("16:00") && plain.includes("16:30"));
+  const withBreak = openTimes(DAY, 90, 0, NOW, [job("15:00", "17:00")]);
+  assert.ok(!withBreak.includes("16:30") && withBreak.includes("17:00"));
+});
+
+test("a break that ends between half hours still opens the exact minute", () => {
+  assert.ok(openTimes(DAY, 90, 0, NOW, [job("15:00", "16:50")]).includes("16:50"));
+});
+
+test("the standard break is kept before the next job too", () => {
+  assert.ok(!openTimes(DAY, 90, 30, NOW, [job("15:00", "16:30")]).includes("13:30"));
+  assert.ok(openTimes(DAY, 90, 30, NOW, []).includes("17:30"));
 });
 
 test("no short notice, no past days, no days off", () => {
-  assert.equal(isOpen("2027-01-04", "08:30", 90, NOW, [], []), false);
-  assert.equal(isOpen("2027-01-04", "11:00", 90, NOW, [], []), true);
-  assert.equal(isOpen("2027-01-03", "11:00", 90, NOW, [], []), false);
-  assert.equal(isOpen(DAY, "11:00", 90, NOW, [], [{ day: DAY, slot: null }]), false);
-  assert.equal(isOpen(DAY, "14:00", 90, NOW, [], [{ day: DAY, slot: "11:00" }]), true);
+  assert.equal(openTimes("2027-01-04", 90, 0, NOW, [])[0], "10:00");
+  assert.deepEqual(openTimes("2027-01-03", 90, 0, NOW, []), []);
+  assert.deepEqual(openTimes(DAY, 90, 0, NOW, [job("08:00", "19:00")]), []);
 });
 
 test("times use Riverside's clock", () => {
@@ -63,9 +76,9 @@ test("bad input is refused and unknown add-ons are dropped", () => {
 });
 
 test("only one customer gets a time, even when two submit together", async () => {
-  const ids = await Promise.all([store.insertBooking(parsed(), 0), store.insertBooking(parsed({ time: "11:00", packageId: "simple" }), 0)]);
+  const ids = await Promise.all([insert(), insert({ time: "11:00", packageId: "simple" }, 90)]);
   assert.equal(ids.filter(Boolean).length, 1);
-  const { busy } = await store.getCalendar(DAY);
+  const busy = await store.getBusy(DAY);
   assert.equal(busy.length, 1);
   const [saved] = (await store.listBookings()) as any[];
   assert.equal(saved.status, "new");
@@ -73,14 +86,14 @@ test("only one customer gets a time, even when two submit together", async () =>
 
 test("canceling frees the time and restoring can't double-book", async () => {
   const date = "2027-01-06";
-  const first = await store.insertBooking(parsed({ date }), 0);
+  const first = await insert({ date });
   await store.setBookingStatus(first!, "canceled");
-  assert.ok(await store.insertBooking(parsed({ date }), 0));
+  assert.ok(await insert({ date }));
   assert.equal(await store.setBookingStatus(first!, "confirmed"), false);
 });
 
 test("deposit holds become bookings when paid and free up when not", async () => {
-  const paid = await store.insertBooking(parsed({ date: "2027-01-07" }), 2500);
+  const paid = await insert({ date: "2027-01-07" }, 240, 2500);
   const visible = async (id: string) => ((await store.listBookings()) as any[]).find((b) => b.id === id);
   assert.equal(await visible(paid!), undefined);
   await store.markDepositPaid(paid!, "cs_1", 2500);
@@ -88,26 +101,35 @@ test("deposit holds become bookings when paid and free up when not", async () =>
   assert.equal((await visible(paid!)).status, "new");
   assert.equal((await visible(paid!)).deposit_paid, true);
 
-  const unpaid = await store.insertBooking(parsed({ date: "2027-01-08" }), 2500);
+  const unpaid = await insert({ date: "2027-01-08" }, 240, 2500);
   await store.attachCheckout(unpaid!, "cs_2");
   await db.exec("UPDATE bookings SET hold_expires_at = NOW() - INTERVAL '1 minute' WHERE status = 'pending_payment'");
   await store.releaseExpiredHolds();
-  assert.equal((await store.getCalendar("2027-01-08")).busy.length, 0);
+  assert.equal((await store.getBusy("2027-01-08")).length, 0);
 });
 
 test("settings start with deposits off at $25 and can change", async () => {
-  assert.deepEqual(await store.getSettings(), { deposits_on: false, deposit_cents: 2500 });
-  await store.saveSettings({ deposits_on: true, deposit_cents: 4000 });
-  assert.equal((await store.getSettings()).deposit_cents, 4000);
+  assert.deepEqual(await store.getSettings(), { deposits_on: false, deposit_cents: 2500, break_minutes: 0, job_minutes: {} });
+  await store.saveSettings({ deposits_on: true, deposit_cents: 4000, break_minutes: 15, job_minutes: { simple: 75 } });
+  assert.deepEqual((await store.getSettings()).job_minutes, { simple: 75 });
 });
 
-test("a day off is saved once", async () => {
-  await store.addTimeOff(DAY, null);
-  await store.addTimeOff(DAY, null);
-  const off = (await store.listTimeOff(DAY)) as any[];
-  assert.equal(off.length, 1);
-  await store.removeTimeOff(off[0].id);
-  assert.equal(((await store.listTimeOff(DAY)) as any[]).length, 0);
+test("Rey's break moves the next open time and can't run into the next job", async () => {
+  const date = "2027-01-11";
+  const first = await insert({ date, time: "15:00", packageId: "simple" }, 90);
+  await store.setBreak(first!, 30);
+  assert.equal((await store.getBusy(date))[0].end, `${date}T17:00`);
+  assert.ok(await insert({ date, time: "17:00", packageId: "simple" }, 90));
+  assert.equal(await store.setBreak(first!, 45), false);
+});
+
+test("blocked times count as busy until they're removed", async () => {
+  const date = "2027-01-12";
+  await store.addTimeOff(`${date}T13:00`, `${date}T15:30`);
+  assert.deepEqual(await store.getBusy(date), [{ start: `${date}T13:00`, end: `${date}T15:30` }]);
+  const [off] = (await store.listTimeOff(date)) as any[];
+  await store.removeTimeOff(off.id);
+  assert.deepEqual(await store.getBusy(date), []);
 });
 
 test("homepage prices match the prices customers book", () => {

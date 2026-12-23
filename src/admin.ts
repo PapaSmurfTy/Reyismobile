@@ -1,21 +1,21 @@
 import { acceptInvite, getUser, handleAuthCallback, login, logout, recoverPassword, requestPasswordRecovery } from "@netlify/identity";
-import { ADDONS, findPackage } from "../lib/catalog.ts";
-import { addDays, blockedUntil, riversideNow, SLOTS } from "../lib/schedule.ts";
+import { ADDONS, findPackage, PACKAGES } from "../lib/catalog.ts";
+import { addDays, addMinutes, CLOSE, jobLength, OPEN, riversideNow } from "../lib/schedule.ts";
 import { sampleData } from "./admin-sample.ts";
 
 export type Booking = {
   id: string; status: "new" | "confirmed" | "done" | "canceled" | "expired"; package_id: string; addon_ids: string[]; price_cents: number;
   starts_at: string; name: string; phone: string; address: string; city: string; vehicle: string; notes: string;
-  deposit_cents: number; deposit_paid: boolean; in_detailermade: boolean;
+  deposit_cents: number; deposit_paid: boolean; in_detailermade: boolean; job_minutes: number; break_minutes: number;
 };
 export type Overview = {
-  settings: { deposits_on: boolean; deposit_cents: number }; stripeReady: boolean; bookings: Booking[];
-  timeOff: { id: number; day: string; slot: string | null }[];
+  settings: { deposits_on: boolean; deposit_cents: number; break_minutes: number; job_minutes: Record<string, number> }; stripeReady: boolean; bookings: Booking[];
+  timeOff: { id: number; starts_at: string; ends_at: string }[];
   messages: { id: number; phone: string; body: string; created_at: string }[];
 };
-type Tab = "Bookings" | "Calendar" | "Messages" | "Deposits";
+type Tab = "Bookings" | "Calendar" | "Messages" | "Settings";
 
-const TABS: Tab[] = ["Bookings", "Calendar", "Messages", "Deposits"];
+const TABS: Tab[] = ["Bookings", "Calendar", "Messages", "Settings"];
 // Sample data lives only in this browser tab. It lets people look around before logins are switched on.
 const isDemo = location.hash === "#demo";
 const app = document.getElementById("app")!;
@@ -23,6 +23,7 @@ let data: Overview;
 let tab: Tab = "Bookings";
 let person = "";
 let draft = "";
+let blockingDay = "";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const clock = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? "AM" : "PM"}`;
@@ -31,6 +32,9 @@ const phoneText = (p: string) => `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(
 const when = (b: Booking) => `${dayName(b.starts_at.slice(0, 10))} at ${clock(b.starts_at.slice(11))}`;
 const packageName = (b: Booking) => findPackage(b.package_id)?.name ?? b.package_id;
 const addonNames = (b: Booking) => ADDONS.filter((a) => b.addon_ids.includes(a.id)).map((a) => a.name).join(", ");
+const jobEnd = (b: Booking) => addMinutes(b.starts_at, b.job_minutes);
+const freeAt = (b: Booking) => addMinutes(b.starts_at, b.job_minutes + b.break_minutes);
+const span = (start: string, end: string) => `${clock(start.slice(11))} to ${clock(end.slice(11))}`;
 const isLive = (b: Booking) => b.status === "new" || b.status === "confirmed";
 
 function toast(message: string) {
@@ -72,7 +76,7 @@ function draw() {
       <nav class="tabs" aria-label="Admin">${TABS.map((t) =>
         `<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ""}>${t}${t === "Bookings" && waiting ? `<i>${waiting}</i>` : ""}</button>`).join("")}</nav>
       ${isDemo ? "" : '<button class="out" data-do="logout">Log out</button>'}</header>
-    <div class="page">${{ Bookings: bookingsPage, Calendar: calendarPage, Messages: messagesPage, Deposits: depositsPage }[tab]()}</div>`;
+    <div class="page">${{ Bookings: bookingsPage, Calendar: calendarPage, Messages: messagesPage, Settings: settingsPage }[tab]()}</div>`;
 }
 
 function bookingCard(b: Booking) {
@@ -84,13 +88,14 @@ function bookingCard(b: Booking) {
     done: "", canceled: "", expired: "<p>Paid after the hold ran out. Text the customer.</p>",
   }[b.status];
   return `<article class="job" data-id="${b.id}">
-    <div class="when">${dayName(b.starts_at.slice(0, 10))}<small>${clock(b.starts_at.slice(11))}</small></div>
+    <div class="when">${dayName(b.starts_at.slice(0, 10))}<small>${span(b.starts_at, jobEnd(b))}</small></div>
     <div><h3>${esc(b.name)}</h3>
       <p><b>${packageName(b)}</b>, from $${b.price_cents / 100}${extras ? `<br>With ${esc(extras)}` : ""}</p>
       <p>${esc(b.vehicle)}</p>
       <p><a href="https://maps.google.com/?q=${encodeURIComponent(`${b.address}, ${b.city}, CA`)}" target="_blank" rel="noopener">${esc(b.address)}, ${esc(b.city)}</a></p>
       <p><a href="tel:+1${b.phone}">${phoneText(b.phone)}</a></p>${deposit}
-      ${b.notes ? `<p class="note">${esc(b.notes)}</p>` : ""}</div>
+      ${b.notes ? `<p class="note">${esc(b.notes)}</p>` : ""}
+      ${isLive(b) ? `<label class="break">Break after <input type="number" data-break min="0" max="240" step="5" inputmode="numeric" value="${b.break_minutes}"> minutes. Next open time is <b>${clock(freeAt(b).slice(11))}</b>.</label>` : ""}</div>
     <div class="side">${buttons}
       <button class="btn btn-soft" data-do="text">Text ${esc(b.name.split(" ")[0])}</button>
       ${isLive(b) ? `<button class="btn btn-soft" data-do="copy">Copy for DetailerMade</button>
@@ -111,18 +116,19 @@ function bookingsPage() {
 
 function calendarPage() {
   const today = riversideNow().slice(0, 10);
-  const live = data.bookings.filter(isLive);
-  const cell = (day: string, slot: string) => {
-    const start = `${day}T${slot}`;
-    const job = live.find((b) => b.starts_at === start) ?? live.find((b) => b.starts_at < start &&
-      start < blockedUntil(b.starts_at.slice(0, 10), b.starts_at.slice(11), findPackage(b.package_id)?.minutes ?? 0));
-    if (job) return `<button class="job-on" data-tab="Bookings">${clock(slot)}<small>${esc(job.name.split(" ")[0])}</small></button>`;
-    const off = data.timeOff.find((o) => o.day === day && (o.slot === null || o.slot === slot));
-    return `<button class="${off ? "off" : ""}" data-day="${day}" data-slot="${slot}" data-off="${off?.id ?? ""}">${clock(slot)}<small>${off ? "Blocked" : "Open"}</small></button>`;
+  const row = (day: string) => {
+    const jobs = data.bookings.filter((b) => isLive(b) && b.starts_at.startsWith(day)).map((b) => ({
+      at: b.starts_at, html: `<button class="slot job-on" data-tab="Bookings"><b>${span(b.starts_at, jobEnd(b))}</b> ${esc(b.name)}${b.break_minutes ? `, then ${b.break_minutes} min break` : ""}</button>` }));
+    const blocks = data.timeOff.filter((o) => o.starts_at.startsWith(day)).map((o) => ({
+      at: o.starts_at, html: `<span class="slot off"><b>${o.starts_at.endsWith(OPEN) && o.ends_at.endsWith(CLOSE) ? "Blocked all day" : `Blocked ${span(o.starts_at, o.ends_at)}`}</b> <button class="link" data-unblock="${o.id}">Open it back up</button></span>` }));
+    const items = [...jobs, ...blocks].sort((a, b) => a.at.localeCompare(b.at)).map((i) => i.html).join("");
+    const form = `<form class="block" data-form="block"><label class="f">From<input type="time" name="from" value="${OPEN}" required></label>
+      <label class="f">To<input type="time" name="to" value="${CLOSE}" required></label><button class="btn btn-main">Block</button></form>`;
+    return `<div class="day"><b>${dayName(day)}</b><div>${items || '<span class="free">Open all day</span>'}${day === blockingDay ? form : ""}</div>
+      ${day === blockingDay ? "" : `<button class="link" data-block="${day}">Block time</button>`}</div>`;
   };
-  return `<h1>Calendar</h1><p>Tap a time to block it or open it again. Block the jobs you already have in DetailerMade so nobody books over them.</p>
-    ${Array.from({ length: 28 }, (_, i) => addDays(today, i)).map((day) =>
-      `<div class="week"><b>${dayName(day)}</b>${SLOTS.map((slot) => cell(day, slot)).join("")}</div>`).join("")}`;
+  return `<h1>Calendar</h1><p>Block days off, and the jobs you already have in DetailerMade, so nobody books over them.</p>
+    ${Array.from({ length: 30 }, (_, i) => row(addDays(today, i))).join("")}`;
 }
 
 const people = () => {
@@ -156,14 +162,18 @@ function messagesPage() {
       <p class="fine">This opens your phone’s texting app with the message ready to send, and keeps a copy here. Replies come to your phone.</p></section></div>`;
 }
 
-function depositsPage() {
-  const { deposits_on, deposit_cents } = data.settings;
-  return `<h1>Deposits</h1>
+function settingsPage() {
+  const { deposits_on, deposit_cents, break_minutes, job_minutes } = data.settings;
+  return `<h1>Settings</h1>
     <form class="set" data-form="deposit"><div class="row"><div><h2>Ask for a deposit</h2><p>${deposits_on ? "On. Customers pay it to hold their time." : "Off. Customers book without paying first."}</p></div>
       <label class="switch"><input type="checkbox" role="switch" data-do="deposits" aria-label="Ask for a deposit" ${deposits_on ? "checked" : ""} ${data.stripeReady ? "" : "disabled"}><span></span></label></div>
       <label class="money" for="amount">$<input id="amount" type="number" min="1" max="500" step="1" inputmode="numeric" value="${deposit_cents / 100}" aria-label="Deposit amount in dollars"></label>
       <button class="btn btn-main">Save amount</button>
-      ${data.stripeReady ? '<p class="fine">Deposits go to your Stripe account. Refunds are made in Stripe.</p>' : '<p class="fine">The switch unlocks once Stripe is connected. You can set the amount now.</p>'}</form>`;
+      <p class="fine">${data.stripeReady ? "Deposits go to your Stripe account. Refunds are made in Stripe." : "The switch unlocks once Stripe is connected. You can set the amount now."}</p></form>
+    <form class="set" data-form="times"><h2>How long jobs take</h2><p>The calendar uses these to work out what’s still open. Changes apply to new bookings.</p>
+      ${PACKAGES.map((p) => `<label class="mins"><span>${p.name}</span><input type="number" name="${p.id}" min="15" max="660" step="5" inputmode="numeric" value="${jobLength(p.id, job_minutes)}"> min</label>`).join("")}
+      <label class="mins top-line"><span><b>Break after every job</b></span><input type="number" name="break" min="0" max="240" step="5" inputmode="numeric" value="${break_minutes}"> min</label>
+      <button class="btn btn-main">Save times</button><p class="fine">You can also change the break on any single booking.</p></form>`;
 }
 
 const saveSettings = (next: Overview["settings"], message: string) =>
@@ -206,10 +216,10 @@ app.addEventListener("click", async (event) => {
     const added = (target as HTMLInputElement).checked;
     await change("PATCH", `bookings/${booking.id}`, { in_detailermade: added }, () => { booking.in_detailermade = added; });
   }
-  if (d.day) {
-    const { day, slot, off } = d as { day: string; slot: string; off: string };
-    if (off) await change("DELETE", `time-off/${off}`, undefined, () => { data.timeOff = data.timeOff.filter((o) => o.id !== Number(off)); });
-    else await change("POST", "time-off", { day, slot }, () => { data.timeOff.push({ id: Date.now(), day, slot }); });
+  if (d.block) { blockingDay = d.block; draw(); }
+  if (d.unblock) {
+    const id = Number(d.unblock);
+    await change("DELETE", `time-off/${id}`, undefined, () => { data.timeOff = data.timeOff.filter((o) => o.id !== id); });
   }
   if (d.do === "send") {
     const body = app.querySelector("textarea")!.value.trim();
@@ -231,9 +241,30 @@ app.addEventListener("input", (event) => {
   if (event.target instanceof HTMLTextAreaElement) draft = event.target.value;
 });
 
+app.addEventListener("change", async (event) => {
+  const input = event.target as HTMLInputElement;
+  const booking = data?.bookings.find((b) => b.id === input.closest<HTMLElement>(".job")?.dataset.id);
+  if (!booking || !("break" in input.dataset)) return;
+  const minutes = Number(input.value);
+  const ok = await change("PATCH", `bookings/${booking.id}`, { break_minutes: minutes }, () => { booking.break_minutes = minutes; });
+  if (ok) toast(`Saved. You’re open again at ${clock(addMinutes(booking.starts_at, booking.job_minutes + minutes).slice(11))}.`);
+});
+
 app.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if ((event.target as HTMLElement).dataset.form !== "deposit") return;
+  const target = event.target as HTMLFormElement;
+  const form = new FormData(target);
+  if (target.dataset.form === "block") {
+    const block = { starts_at: `${blockingDay}T${form.get("from")}`, ends_at: `${blockingDay}T${form.get("to")}` };
+    if (block.ends_at <= block.starts_at) return toast("The end time has to be after the start time.");
+    blockingDay = "";
+    await change("POST", "time-off", block, () => { data.timeOff.push({ id: Date.now(), ...block }); });
+  }
+  if (target.dataset.form === "times") {
+    const job_minutes = Object.fromEntries(PACKAGES.map((p) => [p.id, Number(form.get(p.id))]));
+    await saveSettings({ ...data.settings, job_minutes, break_minutes: Number(form.get("break")) }, "Times saved.");
+  }
+  if (target.dataset.form !== "deposit") return;
   const amount = Number(app.querySelector<HTMLInputElement>("#amount")!.value);
   if (!Number.isInteger(amount) || amount < 1 || amount > 500) return toast("Pick a whole dollar amount from $1 to $500.");
   await saveSettings({ ...data.settings, deposit_cents: amount * 100 }, `Deposit set to $${amount}.`);

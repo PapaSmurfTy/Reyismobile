@@ -69,7 +69,7 @@ function onChange(event: Event) {
 function drawWhen() {
   const days = state.data!.days;
   const months = [...new Set(days.map((d) => d.date.slice(0, 7)))];
-  const free = (d?: Day) => Boolean(d?.slots.some((s) => s.open));
+  const free = (d?: Day) => Boolean(d?.times.length);
   if (!months.includes(state.month)) state.month = (days.find(free) ?? days[0]).date.slice(0, 7);
   const first = new Date(`${state.month}-01T12:00:00Z`);
   const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
@@ -85,8 +85,8 @@ function drawWhen() {
         return `<button type="button" data-date="${date}" aria-label="${longDay(date)}" aria-pressed="${date === state.date}"
           ${i ? "" : `style="grid-column-start:${first.getUTCDay() + 1}"`} ${free(days.find((d) => d.date === date)) ? "" : "disabled"}>${i + 1}</button>`;
       }).join("")}</div>
-    ${chosen ? `<p style="margin-top:20px;font-weight:700">${longDay(chosen.date)}</p><div class="times">${chosen.slots.map((s) =>
-      `<button type="button" data-time="${s.time}" aria-pressed="${s.time === state.time}" ${s.open ? "" : "disabled"}>${clock(s.time)}</button>`).join("")}</div>` : ""}`;
+    ${chosen ? `<p style="margin-top:20px;font-weight:700">${longDay(chosen.date)}</p><div class="times">${chosen.times.map((t) =>
+      `<button type="button" data-time="${t}" aria-pressed="${t === state.time}">${clock(t)}</button>`).join("")}</div>` : ""}`;
   $("#when").onclick = (event) => {
     const { month, date, time } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
     if (month) state.month = month;
@@ -122,8 +122,9 @@ async function loadTimes() {
     $("#when").innerHTML = `<p>Open times didn’t load. <a href="${TEXT_REY}">Text Rey</a> to book, or refresh the page.</p>`;
     return;
   }
-  const slot = state.data!.days.find((d) => d.date === state.date)?.slots.find((s) => s.time === state.time);
-  if (!slot?.open) state.time = "";
+  const times = state.data!.days.find((d) => d.date === state.date)?.times ?? [];
+  if (!times.includes(state.time)) state.time = "";
+  if (!times.length) state.date = "";
   drawWhen();
   drawSummary();
 }

@@ -2,10 +2,13 @@ import type { Config, Context } from "@netlify/functions";
 import { getUser } from "@netlify/identity";
 import { usPhone } from "../../lib/booking-input.ts";
 import { json, problem, readJson } from "../../lib/http.ts";
-import { riversideNow, SLOTS } from "../../lib/schedule.ts";
+import { PACKAGES } from "../../lib/catalog.ts";
+import { riversideNow } from "../../lib/schedule.ts";
 import * as store from "../../lib/store.ts";
 
 const UUID = /^[0-9a-f-]{36}$/;
+const STAMP = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
+const isMinutes = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
 const STATUSES = ["new", "confirmed", "done", "canceled"];
 const stripeReady = () => Boolean(Netlify.env.get("STRIPE_SECRET_KEY") && Netlify.env.get("STRIPE_WEBHOOK_SECRET"));
 
@@ -21,7 +24,12 @@ async function updateSettings(body: any) {
   if (!Number.isInteger(cents) || cents < 100 || cents > 50000) return problem("Pick a deposit between $1 and $500.", 400);
   if (typeof body.deposits_on !== "boolean") return problem("Deposits must be on or off.", 400);
   if (body.deposits_on && !stripeReady()) return problem("Connect Stripe before turning deposits on.", 409);
-  await store.saveSettings({ deposits_on: body.deposits_on, deposit_cents: cents });
+  if (!isMinutes(body.break_minutes, 0, 240)) return problem("Pick a break from 0 to 240 minutes.", 400);
+  const lengths = PACKAGES.map((p) => [p.id, body.job_minutes?.[p.id] ?? p.minutes] as const);
+  if (lengths.some(([, n]) => !isMinutes(n, 15, 660))) return problem("Each service needs a time from 15 to 660 minutes.", 400);
+  await store.saveSettings({
+    deposits_on: body.deposits_on, deposit_cents: cents, break_minutes: body.break_minutes, job_minutes: Object.fromEntries(lengths),
+  });
   return json({ ok: true });
 }
 
@@ -41,15 +49,18 @@ export default async (req: Request, context: Context) => {
       await store.setInDetailermade(id!, body.in_detailermade);
       return json({ ok: true });
     }
+    if (UUID.test(id ?? "") && body?.break_minutes !== undefined) {
+      if (!isMinutes(body.break_minutes, 0, 240)) return problem("Pick a break from 0 to 240 minutes.", 400);
+      return (await store.setBreak(id!, body.break_minutes)) ? json({ ok: true }) : problem("That break runs into the next job.", 409);
+    }
     if (!UUID.test(id ?? "") || !STATUSES.includes(body?.status)) return problem("Unknown booking or status.", 400);
     return (await store.setBookingStatus(id!, body.status)) ? json({ ok: true }) : problem("Another job is already on that time.", 409);
   }
   if (route === "POST time-off") {
-    const slot = body?.slot ?? null;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(body?.day ?? "") || Number.isNaN(Date.parse(body.day)) || (slot !== null && !SLOTS.includes(slot))) {
-      return problem("Pick a day.", 400);
-    }
-    await store.addTimeOff(body.day, slot);
+    const { starts_at, ends_at } = body ?? {};
+    const valid = [starts_at, ends_at].every((t) => STAMP.test(t ?? "") && !Number.isNaN(Date.parse(`${t}:00Z`)));
+    if (!valid || ends_at <= starts_at) return problem("The end time has to be after the start time.", 400);
+    await store.addTimeOff(starts_at, ends_at);
     return json({ ok: true });
   }
   if (route === "DELETE time-off" && /^\d+$/.test(id ?? "")) {
