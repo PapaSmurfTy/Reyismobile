@@ -269,6 +269,16 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     setTimeout(() => { if (wash.paused) swap(); }, 2500);
   }, { rootMargin: "300px" }).observe(wash);
 }
+const row = document.querySelector(".review-cards"), arrows = document.querySelectorAll(".arrows button");
+if (row) {
+  arrows.forEach((b) => b.addEventListener("click", () => {
+    const step = row.children[1].offsetLeft - row.children[0].offsetLeft;
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollBy({ left: b.dataset.move * step * Math.max(1, Math.floor(row.clientWidth / step) - 1), behavior: smooth ? "smooth" : "auto" });
+  }));
+  const update = () => { arrows[0].disabled = row.scrollLeft < 8; arrows[1].disabled = row.scrollLeft + row.clientWidth > row.scrollWidth - 8; };
+  row.addEventListener("scroll", update, { passive: true }); addEventListener("resize", update); update();
+}
 </script>
 </body>
 </html>

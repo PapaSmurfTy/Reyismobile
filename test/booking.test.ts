@@ -6,7 +6,7 @@ import { parseAddon, parsePackage } from "../lib/catalog-input.ts";
 import { offered, STARTING_CATALOG, timeLabel, totalMinutes } from "../lib/catalog.ts";
 import { renderHome } from "../lib/home.ts";
 import { nextOpening, openTimes, riversideNow } from "../lib/schedule.ts";
-import { reviewsHtml } from "../lib/reviews.ts";
+import { REVIEWS, reviewsHtml } from "../lib/reviews.ts";
 import * as store from "../lib/store.ts";
 
 const db = new NetlifyDB({ logger: () => {} });
@@ -209,10 +209,11 @@ test("the homepage follows saved packages, specials and end dates", () => {
   assert.ok(!edited("2027-01-06").includes('class="banner"'));
 });
 
-test("Yelp's script loads only when there are reviews to show", () => {
-  assert.ok(!reviewsHtml([]).includes("widgets.js"));
-  const html = reviewsHtml([{ id: "abc", name: "A <b>", url: "https://www.yelp.com/biz/x?hrid=abc" }]);
-  assert.ok(html.includes('data-review-id="abc"') && html.includes("widgets.js") && !html.includes("<b>"));
+test("reviews are escaped, and every bold phrase comes from its own review", () => {
+  assert.ok(!reviewsHtml([]).includes("review-cards"));
+  assert.ok(!reviewsHtml([{ name: "A <i>", date: "May 2026", key: "good", text: "good" }]).includes("<i>"));
+  for (const r of REVIEWS) assert.ok(r.text.includes(r.key), r.name);
+  assert.equal(reviewsHtml(REVIEWS).match(/<blockquote>[^\n]*<strong>/g)?.length, REVIEWS.length);
 });
 
 test("interior and exterior packages switch off as a group and keep their own order", async () => {
