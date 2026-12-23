@@ -147,8 +147,8 @@ ${quickHtml(c, today)}
       <p>VIP members get a detail every two weeks and get booked first. Your card is saved when you join, and you aren't charged until the second visit.</p>
     </div>
     <div class="vip-plans">
-      <article><h3>VIP Clean</h3><p class="price">$149<small> a month</small></p><p>A Simple Detail every 2 weeks, plus priority booking.</p><a class="btn btn-main" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Clean%20at%20%24149%20a%20month.">Text to join VIP Clean</a></article>
-      <article><h3>VIP Protect</h3><p class="price">$249<small> a month</small></p><p>An Essentials Detail every 2 weeks, 15% off add-ons, and first pick of times.</p><a class="btn btn-main" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Protect%20at%20%24249%20a%20month.">Text to join VIP Protect</a></article>
+      <article><h3>VIP Clean</h3><p class="price">$149<small> a month</small></p><p>A Simple Detail every 2 weeks, plus priority booking.</p><a class="btn btn-book" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Clean%20at%20%24149%20a%20month.">Text to join VIP Clean</a></article>
+      <article><h3>VIP Protect</h3><p class="price">$249<small> a month</small></p><p>An Essentials Detail every 2 weeks, 15% off add-ons, and first pick of times.</p><a class="btn btn-book" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Protect%20at%20%24249%20a%20month.">Text to join VIP Protect</a></article>
     </div>
   </div>
 </section>

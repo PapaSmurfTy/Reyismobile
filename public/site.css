@@ -2,7 +2,7 @@
 @font-face { font-family: Figtree; src: url(/fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 :root {
   --ink: #0a3350; --navy: #0b3f63; --navy-hover: #0f5482; --line: #0a335024; --tint: #e6f6f5; --soft: #d5efeb;
-  /* Orange sits opposite the blues, so it stands out most. Only booking buttons use it. */
+  /* Orange sits opposite the blues, so it stands out most. Only buttons that book a detail or join VIP use it. */
   --book: #ff9233; --book-hover: #ffa655;
   --sky: linear-gradient(115deg, #a5dbfb 0%, #8fd8ee 34%, #8fe0cf 66%, #a4e6ad 100%);
   --edge: max(24px, calc((100vw - 1312px) / 2));
