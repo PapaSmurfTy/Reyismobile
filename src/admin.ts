@@ -1,21 +1,23 @@
 import { acceptInvite, getUser, handleAuthCallback, login, logout, recoverPassword, requestPasswordRecovery } from "@netlify/identity";
-import { ADDONS, findPackage, PACKAGES } from "../lib/catalog.ts";
-import { addDays, addMinutes, CLOSE, jobLength, OPEN, riversideNow } from "../lib/schedule.ts";
-import { sampleData } from "./admin-sample.ts";
+import { addonPrice, escapeHtml as esc, isCurrent, onSale, shortDate, timeLabel, type Addon, type Banner, type Catalog, type Package } from "../lib/catalog.ts";
+import { parseAddon, parseBanner, parsePackage } from "../lib/catalog-input.ts";
+import { addDays, addMinutes, CLOSE, OPEN, riversideNow } from "../lib/schedule.ts";
+import { keepSample, sampleData } from "./admin-sample.ts";
 
 export type Booking = {
-  id: string; status: "new" | "confirmed" | "done" | "canceled" | "expired"; package_id: string; addon_ids: string[]; price_cents: number;
+  id: string; status: "new" | "confirmed" | "done" | "canceled" | "expired"; package_name: string; addon_names: string[]; price_cents: number;
   starts_at: string; name: string; phone: string; address: string; city: string; vehicle: string; notes: string;
   deposit_cents: number; deposit_paid: boolean; in_detailermade: boolean; job_minutes: number; break_minutes: number;
 };
-export type Overview = {
-  settings: { deposits_on: boolean; deposit_cents: number; break_minutes: number; job_minutes: Record<string, number> }; stripeReady: boolean; bookings: Booking[];
+export type Overview = Catalog & {
+  banner: Banner;
+  settings: { deposits_on: boolean; deposit_cents: number; break_minutes: number }; stripeReady: boolean; bookings: Booking[];
   timeOff: { id: number; starts_at: string; ends_at: string }[];
   messages: { id: number; phone: string; body: string; created_at: string }[];
 };
-type Tab = "Bookings" | "Calendar" | "Messages" | "Settings";
+type Tab = "Bookings" | "Calendar" | "Packages" | "Messages" | "Settings";
 
-const TABS: Tab[] = ["Bookings", "Calendar", "Messages", "Settings"];
+const TABS: Tab[] = ["Bookings", "Calendar", "Packages", "Messages", "Settings"];
 // Sample data lives only in this browser tab. It lets people look around before logins are switched on.
 const isDemo = location.hash === "#demo";
 const app = document.getElementById("app")!;
@@ -24,14 +26,14 @@ let tab: Tab = "Bookings";
 let person = "";
 let draft = "";
 let blockingDay = "";
+/** The open editor, such as "packages/simple" or "addons/new". */
+let editing = "";
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const clock = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? "AM" : "PM"}`;
 const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const phoneText = (p: string) => `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}`;
 const when = (b: Booking) => `${dayName(b.starts_at.slice(0, 10))} at ${clock(b.starts_at.slice(11))}`;
-const packageName = (b: Booking) => findPackage(b.package_id)?.name ?? b.package_id;
-const addonNames = (b: Booking) => ADDONS.filter((a) => b.addon_ids.includes(a.id)).map((a) => a.name).join(", ");
+const addonNames = (b: Booking) => b.addon_names.join(", ");
 const jobEnd = (b: Booking) => addMinutes(b.starts_at, b.job_minutes);
 const freeAt = (b: Booking) => addMinutes(b.starts_at, b.job_minutes + b.break_minutes);
 const span = (start: string, end: string) => `${clock(start.slice(11))} to ${clock(end.slice(11))}`;
@@ -55,15 +57,16 @@ async function api(method: string, path: string, body?: unknown) {
   return result;
 }
 
-/** Saves, then shows the saved state. In the demo, `local` stands in for the server. */
-async function change(method: string, path: string, body: unknown, local: () => void) {
+/** Saves, then shows the saved state. In the demo, `local` stands in for the server. A failed save redraws, except in an open editor, where it would wipe what Rey typed. */
+async function change(method: string, path: string, body: unknown, local: () => void, keepTyping = false) {
   try {
     await api(method, path, body);
-    if (isDemo) local(); else data = await api("GET", "overview");
+    if (isDemo) { local(); keepSample(data); } else data = await api("GET", "overview");
+    if (keepTyping) editing = "";
     draw();
     return true;
   } catch (error) {
-    draw();
+    if (!keepTyping) draw();
     toast((error as Error).message);
     return false;
   }
@@ -71,12 +74,12 @@ async function change(method: string, path: string, body: unknown, local: () => 
 
 function draw() {
   const waiting = data.bookings.filter((b) => b.status === "new").length;
-  app.innerHTML = `${isDemo ? '<p class="demo">Sample bookings, not real customers. Nothing you change here is saved.</p>' : ""}
+  app.innerHTML = `${isDemo ? '<p class="demo">Sample data, not real customers. Changes last until you close this tab.</p>' : ""}
     <header class="head"><a class="logo" href="/" aria-label="ReyisMobile site"></a>
       <nav class="tabs" aria-label="Admin">${TABS.map((t) =>
         `<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ""}>${t}${t === "Bookings" && waiting ? `<i>${waiting}</i>` : ""}</button>`).join("")}</nav>
       ${isDemo ? "" : '<button class="out" data-do="logout">Log out</button>'}</header>
-    <div class="page">${{ Bookings: bookingsPage, Calendar: calendarPage, Messages: messagesPage, Settings: settingsPage }[tab]()}</div>`;
+    <div class="page">${{ Bookings: bookingsPage, Calendar: calendarPage, Packages: packagesPage, Messages: messagesPage, Settings: settingsPage }[tab]()}</div>`;
 }
 
 function bookingCard(b: Booking) {
@@ -90,7 +93,7 @@ function bookingCard(b: Booking) {
   return `<article class="job" data-id="${b.id}">
     <div class="when">${dayName(b.starts_at.slice(0, 10))}<small>${span(b.starts_at, jobEnd(b))}</small></div>
     <div><h3>${esc(b.name)}</h3>
-      <p><b>${packageName(b)}</b>, from $${b.price_cents / 100}${extras ? `<br>With ${esc(extras)}` : ""}</p>
+      <p><b>${esc(b.package_name)}</b>, from $${b.price_cents / 100}${extras ? `<br>With ${esc(extras)}` : ""}</p>
       <p>${esc(b.vehicle)}</p>
       <p><a href="https://maps.google.com/?q=${encodeURIComponent(`${b.address}, ${b.city}, CA`)}" target="_blank" rel="noopener">${esc(b.address)}, ${esc(b.city)}</a></p>
       <p><a href="tel:+1${b.phone}">${phoneText(b.phone)}</a></p>${deposit}
@@ -140,7 +143,7 @@ const people = () => {
 function quickTexts(b: Booking) {
   const first = b.name.split(" ")[0];
   return {
-    Confirm: `Hi ${first}, it's Rey with ReyisMobile. You're confirmed for ${when(b)}: ${packageName(b)} on your ${b.vehicle}. See you then!`,
+    Confirm: `Hi ${first}, it's Rey with ReyisMobile. You're confirmed for ${when(b)}: ${b.package_name} on your ${b.vehicle}. See you then!`,
     "On my way": `Hi ${first}, it's Rey. I'm on my way to you now.`,
     "All done": `Hi ${first}, your ${b.vehicle} is all done and ready for you to look over.`,
   } as Record<string, string>;
@@ -162,25 +165,100 @@ function messagesPage() {
       <p class="fine">This opens your phone’s texting app with the message ready to send, and keeps a copy here. Replies come to your phone.</p></section></div>`;
 }
 
+const tag = (text: string, cls = "") => `<i class="tag ${cls}">${esc(text)}</i>`;
+const field = (label: string, name: string, value: string | number, attrs = "", cls = "") =>
+  `<label class="f ${cls}">${label}<input name="${name}" value="${esc(String(value))}" ${attrs}></label>`;
+const area = (label: string, name: string, value: string) => `<label class="f wide">${label}<textarea name="${name}" maxlength="300">${esc(value)}</textarea></label>`;
+const check = (label: string, name: string, on: boolean) => `<label class="tick"><input type="checkbox" name="${name}" ${on ? "checked" : ""}>${label}</label>`;
+const WHOLE = 'type="number" min="1" max="10000" step="1" inputmode="numeric"';
+const MINUTES = 'type="number" step="5" inputmode="numeric"';
+
+function editor(table: "packages" | "addons", id: string, fields: string, hidden: boolean) {
+  return `<form class="set edit" data-form="item" data-table="${table}" data-id="${id}"><div class="fields">${fields}</div>
+    ${check("Show it on the website", "shown", !hidden)}
+    <div class="edit-end"><button class="btn btn-main">Save</button><button type="button" class="btn btn-soft" data-edit="">Close without saving</button>
+      ${id ? `<button type="button" class="link" data-remove="${table}/${id}">Delete</button>` : ""}</div></form>`;
+}
+
+function packageEditor(p?: Package) {
+  return editor("packages", p?.id ?? "", `
+    ${field("Name", "name", p?.name ?? "", 'required maxlength="50"', "wide")}
+    ${field("Price ($)", "price", p?.price ?? "", `${WHOLE} required`)}
+    ${field("Best for", "best_for", p?.best_for ?? "", 'maxlength="120"')}
+    ${field("Shortest time (minutes)", "min_minutes", p?.min_minutes ?? 60, `${MINUTES} min="15" max="660" required`)}
+    ${field("Longest time (minutes)", "minutes", p?.minutes ?? 90, `${MINUTES} min="15" max="660" required`)}
+    <p class="fine wide">Customers see both times. The calendar sets aside the longest one.</p>
+    ${area("What’s done outside", "outside", p?.outside ?? "")}${area("What’s done inside", "inside", p?.inside ?? "")}${area("Protection", "protection", p?.protection ?? "")}
+    <h3 class="wide">Make it stand out</h3>
+    <div class="wide">${check("Best seller", "best_seller", p?.best_seller ?? false)}</div>
+    ${field("Promotion label (optional)", "promo", p?.promo ?? "", 'maxlength="30" placeholder="New Year special"', "wide")}
+    ${field("Special price ($, optional)", "sale_price", p?.sale_price ?? "", WHOLE)}
+    ${field("Last day of the special price", "sale_ends", p?.sale_ends ?? "", 'type="date"')}`, p?.hidden ?? false);
+}
+
+function addonEditor(a?: Addon) {
+  return editor("addons", a?.id ?? "", `
+    ${field("Name", "name", a?.name ?? "", 'required maxlength="50"', "wide")}
+    ${field("Price ($)", "price", a?.price ?? "", `${WHOLE} required`)}
+    ${field("Highest price ($, if it varies)", "price_max", a?.price_max ?? "", WHOLE)}
+    ${field("Time it adds (minutes)", "minutes", a?.minutes ?? 0, `${MINUTES} min="0" max="480" required`)}`, a?.hidden ?? false);
+}
+
+function itemRow(table: "packages" | "addons", item: Package | Addon, at: number, count: number, line: string, tags: string) {
+  const path = `${table}/${item.id}`;
+  return `<div class="item ${item.hidden ? "is-hidden" : ""}"><div><h3>${esc(item.name)}${tags}${item.hidden ? tag("Hidden") : ""}</h3><p>${line}</p></div>
+    <div class="item-do"><button class="arrow" data-move="-1" data-path="${path}" aria-label="Move ${esc(item.name)} up" ${at ? "" : "disabled"}>↑</button>
+      <button class="arrow" data-move="1" data-path="${path}" aria-label="Move ${esc(item.name)} down" ${at < count - 1 ? "" : "disabled"}>↓</button>
+      <button class="btn btn-soft" data-edit="${path}" aria-label="Edit ${esc(item.name)}">Edit</button></div></div>`;
+}
+
+function packagesPage() {
+  const today = riversideNow().slice(0, 10);
+  const { packages, addons, banner } = data;
+  const packageRow = (p: Package, i: number) => {
+    const sale = p.sale_price === null ? "" : onSale(p, today) ? `, special $${p.sale_price}${p.sale_ends ? ` through ${shortDate(p.sale_ends)}` : ""}` : ", special ended";
+    return itemRow("packages", p, i, packages.length, `$${p.price}${sale} · ${timeLabel(p)}`, (p.best_seller ? tag("Best seller", "top") : "") + (p.promo ? tag(p.promo, "promo") : ""));
+  };
+  const addonRow = (a: Addon, i: number) =>
+    itemRow("addons", a, i, addons.length, `${addonPrice(a)} · ${a.minutes ? `adds ${a.minutes} min` : "adds no time"}`, a.time_is_guess ? tag("Check the time", "warn") : "");
+  const list = <T extends { id: string }>(table: string, items: T[], row: (x: T, i: number) => string, edit: (x?: T) => string, add: string) =>
+    items.map((x, i) => (editing === `${table}/${x.id}` ? edit(x) : row(x, i))).join("")
+    + (editing === `${table}/new` ? edit() : `<button class="btn btn-main add" data-edit="${table}/new">${add}</button>`);
+  const guesses = addons.filter((a) => a.time_is_guess).length;
+  return `<h1>Packages</h1><p>What you save here shows on your website and booking calendar. Jobs already booked keep their price and time.</p>
+    <form class="set" data-form="banner"><h2>Special at the top of your site</h2><p>${banner.text ? (isCurrent(banner.ends, today) ? "Showing now." : "Ended, so it’s not showing.") : "Nothing showing. Type a line to turn it on."}</p>
+      <div class="fields">${field("What it says", "text", banner.text, 'maxlength="120" placeholder="New Year special: Essentials Detail for $179"', "wide")}
+      ${field("Last day (optional)", "ends", banner.ends ?? "", 'type="date"')}</div><button class="btn btn-main">Save special</button></form>
+    <section class="group"><h2>Packages</h2>${list("packages", packages, packageRow, packageEditor, "Add a package")}</section>
+    <section class="group"><h2>Add-ons</h2>${guesses ? "<p>The times marked “Check the time” are our guesses. Open each one, set your own minutes and save.</p>" : ""}
+      ${list("addons", addons, addonRow, addonEditor, "Add an add-on")}</section>`;
+}
+
+/** The demo's stand-in for the database. */
+function saveLocally(table: "packages" | "addons", id: string, value: object) {
+  const items = data[table] as { id: string }[];
+  const at = items.findIndex((x) => x.id === id);
+  if (at < 0) items.push({ id: `new-${Date.now()}`, ...value }); else items[at] = { id, ...value };
+}
+
 function settingsPage() {
-  const { deposits_on, deposit_cents, break_minutes, job_minutes } = data.settings;
+  const { deposits_on, deposit_cents, break_minutes } = data.settings;
   return `<h1>Settings</h1>
     <form class="set" data-form="deposit"><div class="row"><div><h2>Ask for a deposit</h2><p>${deposits_on ? "On. Customers pay it to hold their time." : "Off. Customers book without paying first."}</p></div>
       <label class="switch"><input type="checkbox" role="switch" data-do="deposits" aria-label="Ask for a deposit" ${deposits_on ? "checked" : ""} ${data.stripeReady ? "" : "disabled"}><span></span></label></div>
       <label class="money" for="amount">$<input id="amount" type="number" min="1" max="500" step="1" inputmode="numeric" value="${deposit_cents / 100}" aria-label="Deposit amount in dollars"></label>
       <button class="btn btn-main">Save amount</button>
       <p class="fine">${data.stripeReady ? "Deposits go to your Stripe account. Refunds are made in Stripe." : "The switch unlocks once Stripe is connected. You can set the amount now."}</p></form>
-    <form class="set" data-form="times"><h2>How long jobs take</h2><p>The calendar uses these to work out what’s still open. Changes apply to new bookings.</p>
-      ${PACKAGES.map((p) => `<label class="mins"><span>${p.name}</span><input type="number" name="${p.id}" min="15" max="660" step="5" inputmode="numeric" value="${jobLength(p.id, job_minutes)}"> min</label>`).join("")}
-      <label class="mins top-line"><span><b>Break after every job</b></span><input type="number" name="break" min="0" max="240" step="5" inputmode="numeric" value="${break_minutes}"> min</label>
-      <button class="btn btn-main">Save times</button><p class="fine">You can also change the break on any single booking.</p></form>`;
+    <form class="set" data-form="times"><h2>Break between jobs</h2><p>Added after every new booking. You can change it on any single booking too.</p>
+      <label class="mins"><span><b>Break after every job</b></span><input type="number" name="break" min="0" max="240" step="5" inputmode="numeric" value="${break_minutes}"> min</label>
+      <button class="btn btn-main">Save break</button><p class="fine">How long each job takes is set under Packages.</p></form>`;
 }
 
 const saveSettings = (next: Overview["settings"], message: string) =>
   change("PUT", "settings", next, () => { data.settings = next; }).then((ok) => ok && toast(message));
 
 function details(b: Booking) {
-  return [b.name, phoneText(b.phone), `${b.address}, ${b.city}, CA`, b.vehicle, when(b), packageName(b), addonNames(b) && `Add-ons: ${addonNames(b)}`,
+  return [b.name, phoneText(b.phone), `${b.address}, ${b.city}, CA`, b.vehicle, when(b), b.package_name, addonNames(b) && `Add-ons: ${addonNames(b)}`,
     b.deposit_paid && `Deposit paid: $${b.deposit_cents / 100}`, b.notes && `Notes: ${b.notes}`].filter(Boolean).join("\n");
 }
 
@@ -215,6 +293,30 @@ app.addEventListener("click", async (event) => {
   if (booking && d.do === "added") {
     const added = (target as HTMLInputElement).checked;
     await change("PATCH", `bookings/${booking.id}`, { in_detailermade: added }, () => { booking.in_detailermade = added; });
+  }
+  if (d.edit !== undefined) {
+    editing = d.edit;
+    draw();
+    app.querySelector<HTMLInputElement>(".edit input")?.focus();
+  }
+  if (d.move) {
+    const by = Number(d.move);
+    const [table, id] = d.path!.split("/") as ["packages" | "addons", string];
+    await change("PATCH", d.path!, { move: by }, () => {
+      const items = data[table] as { id: string }[];
+      const from = items.findIndex((x) => x.id === id);
+      [items[from], items[from + by]] = [items[from + by], items[from]];
+    });
+  }
+  if (d.remove) {
+    if (!d.sure) {
+      d.sure = "1";
+      target.textContent = "Tap again to delete";
+      return toast("Deleting can’t be undone. To take it down for now, untick “Show it on the website”.");
+    }
+    const [table, id] = d.remove.split("/") as ["packages" | "addons", string];
+    const ok = await change("DELETE", d.remove, undefined, () => { data[table] = (data[table] as any[]).filter((x) => x.id !== id); }, true);
+    if (ok) toast("Deleted.");
   }
   if (d.block) { blockingDay = d.block; draw(); }
   if (d.unblock) {
@@ -260,9 +362,25 @@ app.addEventListener("submit", async (event) => {
     blockingDay = "";
     await change("POST", "time-off", block, () => { data.timeOff.push({ id: Date.now(), ...block }); });
   }
+  if (target.dataset.form === "item") {
+    const table = target.dataset.table as "packages" | "addons";
+    const id = target.dataset.id!;
+    const raw: Record<string, unknown> = { ...Object.fromEntries(form), best_seller: form.has("best_seller"), hidden: !form.has("shown") };
+    for (const key of ["price", "price_max", "sale_price", "minutes", "min_minutes"]) if (key in raw) raw[key] = raw[key] === "" ? null : Number(raw[key]);
+    const parsed = table === "packages" ? parsePackage(raw) : parseAddon(raw);
+    if (!parsed.ok) return toast(parsed.error);
+    const ok = await change(id ? "PUT" : "POST", id ? `${table}/${id}` : table, parsed.value, () => saveLocally(table, id, parsed.value), true);
+    if (ok) toast("Saved. Your website updates within a minute.");
+    return;
+  }
+  if (target.dataset.form === "banner") {
+    const parsed = parseBanner(Object.fromEntries(form));
+    if (!parsed.ok) return toast(parsed.error);
+    if (await change("PUT", "banner", parsed.value, () => { data.banner = parsed.value; }, true)) toast("Special saved.");
+    return;
+  }
   if (target.dataset.form === "times") {
-    const job_minutes = Object.fromEntries(PACKAGES.map((p) => [p.id, Number(form.get(p.id))]));
-    await saveSettings({ ...data.settings, job_minutes, break_minutes: Number(form.get("break")) }, "Times saved.");
+    await saveSettings({ ...data.settings, break_minutes: Number(form.get("break")) }, "Break saved.");
   }
   if (target.dataset.form !== "deposit") return;
   const amount = Number(app.querySelector<HTMLInputElement>("#amount")!.value);

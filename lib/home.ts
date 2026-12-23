@@ -1,18 +1,61 @@
-<!doctype html>
+import { addonPrice, escapeHtml as esc, isCurrent, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
+
+const badges = (p: Package) =>
+  `${p.best_seller ? " <em>Best seller</em>" : ""}${p.promo ? ` <em class="promo">${esc(p.promo)}</em>` : ""}`;
+const priceHtml = (p: Package, today: string) => (onSale(p, today) ? `$${p.sale_price} <s>$${p.price}</s>` : `$${p.price}`);
+const shortName = (p: Package) => p.name.replace(/ Detail$/, "");
+
+export function bannerHtml(banner: Banner, today: string): string {
+  return banner.text && isCurrent(banner.ends, today) ? `<p class="banner"><a href="/book/">${esc(banner.text)}</a></p>` : "";
+}
+
+export function quickHtml(c: Catalog, today: string): string {
+  const list = visible(c.packages);
+  // Four fit across. Best sellers and specials always make it in, in Rey's order.
+  const top = new Set([...list].sort((a, b) => Number(b.best_seller || onSale(b, today)) - Number(a.best_seller || onSale(a, today))).slice(0, 4));
+  return `<div class="quick">${list.filter((p) => top.has(p)).map((p) =>
+    `<a href="/book/?package=${p.id}"><b>${esc(shortName(p))}</b><strong>${priceHtml(p, today)}</strong><span>${p.best_seller ? "Best seller, " : ""}${timeLabel(p)}</span></a>`).join("")}</div>`;
+}
+
+export function packagesHtml(c: Catalog, today: string): string {
+  return visible(c.packages).map((p) => {
+    const rows = [["Outside", p.outside], ["Inside", p.inside], ["Protection", p.protection]].filter(([, text]) => text);
+    const featured = p.best_seller || Boolean(p.promo) || onSale(p, today);
+    return `
+      <article class="pkg${featured ? " pkg-top" : ""}">
+        <h3>${esc(shortName(p))}${badges(p)}</h3>
+        <p class="price">${priceHtml(p, today)}</p>
+        ${onSale(p, today) && p.sale_ends ? `<p class="ends">Special through ${shortDate(p.sale_ends)}</p>` : ""}
+        <p class="time">${timeLabel(p)}</p>
+        <p class="for">${esc(p.best_for)}</p>
+        <dl>${rows.map(([label, text]) => `<dt>${label}</dt><dd>${esc(text)}</dd>`).join("")}</dl>
+        <a class="btn ${featured ? "btn-main" : "btn-soft"}" href="/book/?package=${p.id}" data-price="${priceNow(p, today)}">Book ${esc(shortName(p))}</a>
+      </article>`;
+  }).join("");
+}
+
+export function addonsHtml(c: Catalog): string {
+  const list = visible(c.addons);
+  return `<details class="addon-list"><summary>See all ${list.length} add-ons and prices</summary><ul class="addons">
+        ${list.map((a) => `<li><span>${esc(a.name)}</span><b>${addonPrice(a)}</b></li>`).join("")}</ul></details>`;
+}
+
+export const renderHome = (c: Catalog, banner: Banner, today: string) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mobile Auto Detailing in Riverside, CA | ReyisMobile</title>
-<meta name="description" content="Rey details your car in your driveway in Riverside, Corona, Moreno Valley and nearby. Packages from $139, open 7 days. Book online.">
+<meta name="description" content="Rey details your car in your driveway in Riverside, Corona, Moreno Valley and nearby. Open 7 days. Book online.">
 <meta name="theme-color" content="#a5dbfb">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "AutoDetailing", "name": "ReyisMobile", "telephone": "+1-714-341-5326", "description": "Mobile auto detailing in Riverside County, California.", "areaServed": ["Riverside", "Corona", "Moreno Valley", "Jurupa Valley", "Eastvale", "Norco"], "openingHours": "Mo-Su 08:00-19:00", "priceRange": "$89-$469", "sameAs": ["https://www.instagram.com/reyismobile"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "AutoDetailing", "name": "ReyisMobile", "telephone": "+1-714-341-5326", "description": "Mobile auto detailing in Riverside County, California.", "areaServed": ["Riverside", "Corona", "Moreno Valley", "Jurupa Valley", "Eastvale", "Norco"], "openingHours": "Mo-Su 08:00-19:00", "sameAs": ["https://www.instagram.com/reyismobile"]}</script>
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to content</a>
+${bannerHtml(banner, today)}
 <div class="top">
 <header class="nav">
   <a class="logo" href="/" aria-label="ReyisMobile home"></a>
@@ -32,12 +75,7 @@
   </div>
   <div class="hero-photo"><img src="/img/vette.webp" width="724" height="1010" fetchpriority="high" alt="Red Corvette C8 detailed by Rey, parked in a driveway"></div>
 </section>
-<div class="quick">
-  <a href="/book/?package=simple"><b>Simple</b><strong>$139</strong><span>1–1.5 hours</span></a>
-  <a href="/book/?package=essentials"><b>Essentials</b><strong>$199</strong><span>Most popular, 1.5–2 hours</span></a>
-  <a href="/book/?package=deep-clean"><b>Deep Clean</b><strong>$349</strong><span>3–4 hours</span></a>
-  <a href="/book/?package=signature"><b>Signature</b><strong>$469</strong><span>4–5 hours</span></a>
-</div>
+${quickHtml(c, today)}
 </div>
 
 <section id="results" class="results">
@@ -85,40 +123,7 @@
   <div class="wrap">
     <h2>Pick your package.</h2>
     <p class="lead">Price can change with size, condition, pet hair and stains. Rey tells you before starting.</p>
-    <div class="pkgs">
-      <article class="pkg">
-        <h3>Simple</h3>
-        <p class="price">$139</p>
-        <p class="time">1 to 1.5 hours</p>
-        <p class="for">For well-kept cars that need a refresh.</p>
-        <dl><dt>Outside</dt><dd>Foam pre-wash, two-bucket hand wash, bug and tar removal, wheels, tires and door jambs</dd><dt>Inside</dt><dd>Vacuum, light wipe-down, streak-free glass</dd><dt>Protection</dt><dd>Paint sealant that lasts up to 3 months</dd></dl>
-        <a class="btn btn-soft" href="/book/?package=simple" data-price="139">Book Simple</a>
-      </article>
-      <article class="pkg pkg-top">
-        <h3>Essentials <em>Most popular</em></h3>
-        <p class="price">$199</p>
-        <p class="time">1.5 to 2 hours</p>
-        <p class="for">For cars that need a real reset.</p>
-        <dl><dt>Outside</dt><dd>Everything in the Simple wash, with wheels, wells and jambs detailed</dd><dt>Inside</dt><dd>Detailed vacuum, every surface and crevice cleaned and conditioned, light steam</dd><dt>Protection</dt><dd>Ceramic sealant that lasts 3 to 4 months</dd></dl>
-        <a class="btn btn-main" href="/book/?package=essentials" data-price="199">Book Essentials</a>
-      </article>
-      <article class="pkg">
-        <h3>Deep Clean</h3>
-        <p class="price">$349</p>
-        <p class="time">3 to 4 hours</p>
-        <p class="for">For stains, pet hair and buildup.</p>
-        <dl><dt>Outside</dt><dd>Full wash, plus clay and iron remover to pull out stuck-on grime</dd><dt>Inside</dt><dd>Full steam cleaning, seats and carpet shampooed, stains treated</dd><dt>Protection</dt><dd>Paint sealant that lasts up to 3 months</dd></dl>
-        <a class="btn btn-soft" href="/book/?package=deep-clean" data-price="349">Book Deep Clean</a>
-      </article>
-      <article class="pkg">
-        <h3>Signature</h3>
-        <p class="price">$469</p>
-        <p class="time">4 to 5 hours</p>
-        <p class="for">For the full restoration.</p>
-        <dl><dt>Outside</dt><dd>Full wash, clay and iron remover, machine polish, black trim restored</dd><dt>Inside</dt><dd>Deep steam and shampoo, stain and odor removal, fabric and leather protected</dd><dt>Protection</dt><dd>Ceramic protection on the paint, ceramic coating on the glass</dd></dl>
-        <a class="btn btn-soft" href="/book/?package=signature" data-price="469">Book Signature</a>
-      </article>
-    </div>
+    <div class="pkgs">${packagesHtml(c, today)}</div>
     <p class="after-pkgs">Just want the outside washed? Car washes start at $89. <a href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%27d%20like%20an%20exterior%20car%20wash.">Text Rey for a time</a>.</p>
   </div>
 </section>
@@ -166,20 +171,7 @@
   <div class="wrap two">
     <div>
       <h2>Add-ons</h2>
-      <details><summary>See all 12 add-ons and prices</summary><ul class="addons">
-        <li><span>Headlight restoration</span><b>$99</b></li>
-        <li><span>Black trim restoration</span><b>$59</b></li>
-        <li><span>Hard water spot removal</span><b>$99–$179</b></li>
-        <li><span>Clay and iron decontamination</span><b>$69</b></li>
-        <li><span>Engine bay cleaning</span><b>$89</b></li>
-        <li><span>Light scratch removal</span><b>$119–$199</b></li>
-        <li><span>Ceramic glass coating</span><b>$99</b></li>
-        <li><span>Interior protection</span><b>$49</b></li>
-        <li><span>Interior conditioning</span><b>$49</b></li>
-        <li><span>Leather protection</span><b>$89</b></li>
-        <li><span>Leather ceramic coating</span><b>$159</b></li>
-        <li><span>Fabric protection</span><b>$69</b></li>
-      </ul></details>
+      ${addonsHtml(c)}
       <h2 class="area-h">Where Rey goes</h2>
       <p>Riverside, Corona, Moreno Valley, Jurupa Valley, Eastvale and Norco. A little outside that? <a href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20do%20you%20come%20out%20to%20">Text your address</a> and ask.</p>
     </div>
@@ -217,3 +209,4 @@ menu.onclick = () => show(false);
 </script>
 </body>
 </html>
+`;

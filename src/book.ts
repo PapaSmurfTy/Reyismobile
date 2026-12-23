@@ -1,14 +1,17 @@
-import { ADDONS, addonPrice, CITIES, findPackage, PACKAGES } from "../lib/catalog.ts";
-import type { Day } from "../lib/schedule.ts";
+import { addonPrice, CITIES, escapeHtml as esc, priceNow, timeLabel, totalMinutes, type Catalog, type Package } from "../lib/catalog.ts";
+import { CLOSE, OPEN, riversideNow, type Day } from "../lib/schedule.ts";
 
 type Availability = { depositCents: number; days: Day[] };
 const TEXT_REY = "sms:+17143415326";
 const root = document.getElementById("booking")!;
 const params = new URLSearchParams(location.search);
 const state = {
-  pkg: findPackage(params.get("package")) ?? PACKAGES[1],
+  pkg: null as unknown as Package,
   addons: new Set<string>(), date: "", time: "", month: "", data: null as Availability | null,
 };
+
+const today = riversideNow().slice(0, 10);
+let catalog: Catalog;
 
 const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
@@ -26,11 +29,11 @@ function layout() {
     ${params.has("canceled") ? '<p class="err" role="status">Your deposit wasn’t paid, so nothing is booked yet. Pick a time to try again.</p>' : ""}
     <form novalidate>
       <fieldset class="card"><legend><h2>1. Your package</h2></legend>
-        ${PACKAGES.map((p) => choice("radio", "package", p.id, p === state.pkg,
-          `<span><b>${p.name}</b><small>${p.bestFor}. ${p.time}.</small></span><strong>$${p.price}</strong>`)).join("")}
-        <details style="margin-top:18px"><summary>Add something extra</summary>
-          <div class="pills">${ADDONS.map((a) => choice("checkbox", "addon", a.id, false, `${a.name}<b>${addonPrice(a)}</b>`)).join("")}</div>
-        </details>
+        ${catalog.packages.map((p) => choice("radio", "package", p.id, p === state.pkg,
+          `<span><b>${esc(p.name)}</b><small>${esc(p.best_for)}${p.best_for ? ". " : ""}${timeLabel(p)}.</small></span><strong>$${priceNow(p, today)}</strong>`)).join("")}
+        ${catalog.addons.length ? `<details style="margin-top:18px"><summary>Add something extra</summary>
+          <div class="pills">${catalog.addons.map((a) => choice("checkbox", "addon", a.id, false, `${esc(a.name)}<b>${addonPrice(a)}</b>`)).join("")}</div>
+        </details>` : ""}
       </fieldset>
       <fieldset class="card"><legend><h2>2. Day and time</h2></legend><div id="when"><p>Loading open times…</p></div></fieldset>
       <fieldset class="card"><legend><h2>3. You and your car</h2></legend>
@@ -54,20 +57,29 @@ function layout() {
   $("form").addEventListener("submit", submit);
 }
 
+const picked = () => catalog.addons.filter((a) => state.addons.has(a.id));
+const jobMinutes = () => totalMinutes(state.pkg, picked());
+const DAY_MINUTES = (Number(CLOSE.slice(0, 2)) - Number(OPEN.slice(0, 2))) * 60;
+
 function onChange(event: Event) {
   const input = event.target as HTMLInputElement;
   if (input.name === "addon") {
     if (input.checked) state.addons.add(input.value); else state.addons.delete(input.value);
     drawSummary();
+    void loadTimes();
   }
   if (input.name === "package") {
-    state.pkg = findPackage(input.value)!;
+    state.pkg = catalog.packages.find((p) => p.id === input.value)!;
     void loadTimes();
   }
 }
 
 function drawWhen() {
   const days = state.data!.days;
+  if (!days.some((d) => d.times.length)) {
+    $("#when").innerHTML = `<p>${jobMinutes() > DAY_MINUTES ? "That’s more than fits in one day. Take something off, or" : "Nothing is open online right now, but you can"} <a href="${TEXT_REY}">text Rey</a>.</p>`;
+    return;
+  }
   const months = [...new Set(days.map((d) => d.date.slice(0, 7)))];
   const free = (d?: Day) => Boolean(d?.times.length);
   if (!months.includes(state.month)) state.month = (days.find(free) ?? days[0]).date.slice(0, 7);
@@ -97,15 +109,16 @@ function drawWhen() {
 }
 
 function drawSummary() {
-  const extras = ADDONS.filter((a) => state.addons.has(a.id));
-  const total = extras.reduce((sum, a) => sum + a.price, state.pkg.price);
+  const extras = picked();
+  const total = extras.reduce((sum, a) => sum + a.price, priceNow(state.pkg, today));
   const deposit = state.data?.depositCents ?? 0;
   const row = (a: string, b: string, cls = "") => `<div class="sum ${cls}"><span>${a}</span><span>${b}</span></div>`;
   $("#summary").innerHTML = `
-    ${row(state.pkg.name, `$${state.pkg.price}`)}
-    ${extras.map((a) => row(a.name, addonPrice(a))).join("")}
+    ${row(esc(state.pkg.name), `$${priceNow(state.pkg, today)}`)}
+    ${extras.map((a) => row(esc(a.name), addonPrice(a))).join("")}
+    ${extras.length ? row("Time set aside", timeLabel({ min_minutes: jobMinutes(), minutes: jobMinutes() })) : ""}
     ${state.time ? row("When", `${longDay(state.date)}, ${clock(state.time)}`) : ""}
-    ${row(extras.some((a) => a.priceMax) ? "Starts at" : "Total", `$${total}`, "total")}
+    ${row(extras.some((a) => a.price_max) ? "Starts at" : "Total", `$${total}`, "total")}
     ${deposit ? row("Deposit due now", dollars(deposit)) + `<p class="fine">Your deposit goes toward the total. You pay the rest after the job.</p>`
       : `<p class="fine">You pay after the job. The price can change with size, condition, pet hair and stains, and Rey tells you before starting.</p>`}`;
   $(".submit").textContent = deposit ? `Pay ${dollars(deposit)} deposit` : "Request this time";
@@ -114,16 +127,23 @@ function drawSummary() {
 const showError = (message: string) => { $("#error").innerHTML = message ? '<p class="err"></p>' : ""; if (message) $("#error p").textContent = message; };
 
 async function loadTimes() {
+  const wanted = () => `package=${encodeURIComponent(state.pkg.id)}&addons=${encodeURIComponent(picked().map((a) => a.id).join(","))}`;
+  const asked = wanted();
   try {
-    const response = await fetch(`/api/availability?package=${state.pkg.id}`);
+    const response = await fetch(`/api/availability?${asked}`);
     if (!response.ok) throw new Error(String(response.status));
-    state.data = await response.json();
+    const data = await response.json();
+    if (asked !== wanted()) return;
+    state.data = data;
   } catch {
     $("#when").innerHTML = `<p>Open times didn’t load. <a href="${TEXT_REY}">Text Rey</a> to book, or refresh the page.</p>`;
     return;
   }
   const times = state.data!.days.find((d) => d.date === state.date)?.times ?? [];
-  if (!times.includes(state.time)) state.time = "";
+  if (state.time && !times.includes(state.time)) {
+    showError(`${clock(state.time)} doesn’t fit anymore. Pick another time.`);
+    state.time = "";
+  }
   if (!times.length) state.date = "";
   drawWhen();
   drawSummary();
@@ -133,7 +153,7 @@ async function loadTimes() {
 async function alertRey(b: { name: string; phone: string; address: string; city: string; vehicle: string; notes: string; date: string; time: string }) {
   const body = new URLSearchParams({
     "form-name": "new-booking", when: `${longDay(b.date)}, ${clock(b.time)}`, package: state.pkg.name,
-    addons: ADDONS.filter((a) => state.addons.has(a.id)).map((a) => a.name).join(", "),
+    addons: picked().map((a) => a.name).join(", "),
     name: b.name, phone: b.phone, address: `${b.address}, ${b.city}`, vehicle: b.vehicle, notes: b.notes,
   });
   await fetch("/book/", { method: "POST", body, signal: AbortSignal.timeout(4000) }).catch(() => {});
@@ -156,8 +176,8 @@ async function submit(event: Event) {
     const response = await fetch("/api/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(booking) });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      showError(result.error ?? "That didn’t go through. Try again, or text Rey to book.");
       if (response.status === 409) await loadTimes();
+      showError(result.error ?? "That didn’t go through. Try again, or text Rey to book.");
       return;
     }
     await alertRey(booking);
@@ -172,7 +192,7 @@ async function submit(event: Event) {
 
 function showDone(when: string, name: string) {
   const text = encodeURIComponent(`Hi Rey, it's ${name}. I just requested a ${state.pkg.name} on ${when}.`);
-  root.innerHTML = `<div class="card done"><h1>Request sent.</h1><p>Your ${state.pkg.name} is held for <b>${when}</b>. Rey will text you to confirm.</p>
+  root.innerHTML = `<div class="card done"><h1>Request sent.</h1><p>Your ${esc(state.pkg.name)} is held for <b>${when}</b>. Rey will text you to confirm.</p>
     <a class="btn btn-main" href="${TEXT_REY}?&body=${text}">Text Rey now</a></div>`;
   scrollTo(0, 0);
 }
@@ -180,6 +200,22 @@ function showDone(when: string, name: string) {
 if (params.has("paid")) {
   root.innerHTML = `<div class="card done"><h1>Deposit paid.</h1><p>Your time is held. Rey will text you to confirm.</p><a class="btn btn-main" href="${TEXT_REY}">Text Rey</a></div>`;
 } else {
+  void start();
+}
+
+async function start() {
+  try {
+    const response = await fetch("/api/catalog");
+    if (!response.ok) throw new Error(String(response.status));
+    catalog = await response.json();
+    const { packages } = catalog;
+    const first = packages.find((p) => p.id === params.get("package")) ?? packages.find((p) => p.best_seller) ?? packages[0];
+    if (!first) throw new Error("No packages are visible");
+    state.pkg = first;
+  } catch {
+    root.innerHTML = `<h1>Book a detail</h1><p>Online booking isn’t loading right now. <a href="${TEXT_REY}">Text Rey</a> or call (714) 341-5326 to book.</p>`;
+    return;
+  }
   layout();
   drawSummary();
   void loadTimes();

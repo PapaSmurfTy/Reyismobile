@@ -2,7 +2,7 @@ import type { Config, Context } from "@netlify/functions";
 import { getUser } from "@netlify/identity";
 import { usPhone } from "../../lib/booking-input.ts";
 import { json, problem, readJson } from "../../lib/http.ts";
-import { PACKAGES } from "../../lib/catalog.ts";
+import { parseAddon, parseBanner, parsePackage } from "../../lib/catalog-input.ts";
 import { riversideNow } from "../../lib/schedule.ts";
 import * as store from "../../lib/store.ts";
 
@@ -14,9 +14,9 @@ const stripeReady = () => Boolean(Netlify.env.get("STRIPE_SECRET_KEY") && Netlif
 
 async function overview() {
   await store.releaseExpiredHolds();
-  const [settings, bookings, timeOff, messages] = await Promise.all([
-    store.getSettings(), store.listBookings(), store.listTimeOff(riversideNow().slice(0, 10)), store.listMessages()]);
-  return json({ settings, stripeReady: stripeReady(), bookings, timeOff, messages });
+  const [settings, bookings, timeOff, messages, catalog, banner] = await Promise.all([
+    store.getSettings(), store.listBookings(), store.listTimeOff(riversideNow().slice(0, 10)), store.listMessages(), store.getCatalog(), store.getBanner()]);
+  return json({ settings, stripeReady: stripeReady(), bookings, timeOff, messages, ...catalog, banner });
 }
 
 async function updateSettings(body: any) {
@@ -25,11 +25,25 @@ async function updateSettings(body: any) {
   if (typeof body.deposits_on !== "boolean") return problem("Deposits must be on or off.", 400);
   if (body.deposits_on && !stripeReady()) return problem("Connect Stripe before turning deposits on.", 409);
   if (!isMinutes(body.break_minutes, 0, 240)) return problem("Pick a break from 0 to 240 minutes.", 400);
-  const lengths = PACKAGES.map((p) => [p.id, body.job_minutes?.[p.id] ?? p.minutes] as const);
-  if (lengths.some(([, n]) => !isMinutes(n, 15, 660))) return problem("Each service needs a time from 15 to 660 minutes.", 400);
-  await store.saveSettings({
-    deposits_on: body.deposits_on, deposit_cents: cents, break_minutes: body.break_minutes, job_minutes: Object.fromEntries(lengths),
-  });
+  await store.saveSettings({ deposits_on: body.deposits_on, deposit_cents: cents, break_minutes: body.break_minutes });
+  return json({ ok: true });
+}
+
+async function editCatalog(method: string, table: "packages" | "addons", id: string | undefined, body: any) {
+  if (id !== undefined && !/^[a-z0-9-]{1,40}$/.test(id)) return problem("Not found.", 404);
+  if (id && method === "DELETE") await store.deleteItem(table, id);
+  else if (id && method === "PATCH" && (body?.move === 1 || body?.move === -1)) await store.moveItem(table, id, body.move);
+  else if ((id && method === "PUT") || (!id && method === "POST")) {
+    if (table === "packages") {
+      const parsed = parsePackage(body);
+      if (!parsed.ok) return problem(parsed.error, 400);
+      await store.savePackage(id ?? null, parsed.value);
+    } else {
+      const parsed = parseAddon(body);
+      if (!parsed.ok) return problem(parsed.error, 400);
+      await store.saveAddon(id ?? null, parsed.value);
+    }
+  } else return problem("Not found.", 404);
   return json({ ok: true });
 }
 
@@ -44,6 +58,13 @@ export default async (req: Request, context: Context) => {
 
   const body = await readJson(req);
   if (route === "PUT settings") return updateSettings(body);
+  if (resource === "packages" || resource === "addons") return editCatalog(req.method, resource, id, body);
+  if (route === "PUT banner") {
+    const parsed = parseBanner(body);
+    if (!parsed.ok) return problem(parsed.error, 400);
+    await store.saveBanner(parsed.value);
+    return json({ ok: true });
+  }
   if (route === "PATCH bookings") {
     if (UUID.test(id ?? "") && typeof body?.in_detailermade === "boolean") {
       await store.setInDetailermade(id!, body.in_detailermade);

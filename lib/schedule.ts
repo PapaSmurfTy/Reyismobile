@@ -1,5 +1,3 @@
-import { PACKAGES } from "./catalog.ts";
-
 export const OPEN = "08:00";
 export const CLOSE = "19:00";
 export const DAYS_AHEAD = 45;
@@ -22,10 +20,6 @@ export function riversideNow(now = new Date()): string {
     timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   }).format(now).replace(" ", "T");
 }
-
-/** Rey's own time for a package when it's been changed in the admin, otherwise the standard one. */
-export const jobLength = (packageId: string, custom: Record<string, number>): number =>
-  custom[packageId] ?? PACKAGES.find((p) => p.id === packageId)!.minutes;
 
 /** Every start time where the job ends by closing and the job plus its break misses everything already booked. */
 export function openTimes(date: string, jobMinutes: number, breakMinutes: number, now: string, busy: Busy[]): string[] {

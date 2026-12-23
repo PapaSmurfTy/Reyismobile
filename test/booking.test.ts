@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { readFileSync } from "node:fs";
 import { NetlifyDB } from "@netlify/database-dev";
 import { parseBooking, usPhone } from "../lib/booking-input.ts";
-import { PACKAGES } from "../lib/catalog.ts";
+import { parseAddon, parsePackage } from "../lib/catalog-input.ts";
+import { STARTING_CATALOG, timeLabel, totalMinutes } from "../lib/catalog.ts";
+import { renderHome } from "../lib/home.ts";
 import { openTimes, riversideNow } from "../lib/schedule.ts";
 import * as store from "../lib/store.ts";
 
@@ -20,7 +21,8 @@ const parsed = (over = {}) => {
   return r.value;
 };
 
-const insert = (over = {}, minutes = 240, deposit = 0) => store.insertBooking(parsed(over), minutes, 0, deposit);
+const insert = (over = {}, minutes = 240, deposit = 0) => store.insertBooking(parsed(over),
+  { packageName: "Deep Clean Detail", addonNames: ["Headlight restoration"], price: 448, jobMinutes: minutes, breakMinutes: 0, depositCents: deposit });
 
 before(async () => {
   process.env.NETLIFY_DB_URL = await db.start();
@@ -67,12 +69,11 @@ test("times use Riverside's clock", () => {
   assert.equal(riversideNow(new Date("2026-07-01T07:05:00Z")), "2026-07-01T00:05");
 });
 
-test("bad input is refused and unknown add-ons are dropped", () => {
+test("bad input is refused", () => {
   assert.equal(usPhone("+1 714 341 5326"), "7143415326");
   assert.equal(usPhone("12345"), null);
-  assert.equal(parseBooking({ ...customer, packageId: "free" }).ok, false);
+  assert.equal(parseBooking({ ...customer, packageId: "" }).ok, false);
   assert.equal(parseBooking(null).ok, false);
-  assert.deepEqual(parsed().addonIds, ["headlights"]);
 });
 
 test("only one customer gets a time, even when two submit together", async () => {
@@ -109,9 +110,9 @@ test("deposit holds become bookings when paid and free up when not", async () =>
 });
 
 test("settings start with deposits off at $25 and can change", async () => {
-  assert.deepEqual(await store.getSettings(), { deposits_on: false, deposit_cents: 2500, break_minutes: 0, job_minutes: {} });
-  await store.saveSettings({ deposits_on: true, deposit_cents: 4000, break_minutes: 15, job_minutes: { simple: 75 } });
-  assert.deepEqual((await store.getSettings()).job_minutes, { simple: 75 });
+  assert.deepEqual(await store.getSettings(), { deposits_on: false, deposit_cents: 2500, break_minutes: 0 });
+  await store.saveSettings({ deposits_on: true, deposit_cents: 4000, break_minutes: 15 });
+  assert.deepEqual(await store.getSettings(), { deposits_on: true, deposit_cents: 4000, break_minutes: 15 });
 });
 
 test("Rey's break moves the next open time and can't run into the next job", async () => {
@@ -132,7 +133,72 @@ test("blocked times count as busy until they're removed", async () => {
   assert.deepEqual(await store.getBusy(date), []);
 });
 
-test("homepage prices match the prices customers book", () => {
-  const html = readFileSync("public/index.html", "utf8");
-  for (const p of PACKAGES) assert.match(html, new RegExp(`package=${p.id}"[^>]*data-price="${p.price}"`));
+test("the database starts with the same packages and add-ons as the code", async () => {
+  assert.deepEqual(await store.getCatalog(), STARTING_CATALOG);
+});
+
+test("add-ons add their minutes to the job", () => {
+  const { packages, addons } = STARTING_CATALOG;
+  const chosen = addons.filter((a) => ["headlights", "scratches"].includes(a.id));
+  assert.equal(totalMinutes(packages[0], chosen), 90 + 30 + 60);
+  assert.ok(!openTimes(DAY, 180, 0, NOW, [job("15:00", "16:30")]).includes("12:30"));
+  assert.equal(timeLabel({ min_minutes: 60, minutes: 90 }), "1 to 1.5 hours");
+});
+
+test("Rey can add, edit, move and delete packages without changing booked jobs", async () => {
+  const booked = await insert({ date: "2027-01-13" });
+  const [simple, ...rest] = (await store.getCatalog()).packages;
+  const { id: _, ...fields } = simple;
+  const wash = parsePackage({ ...fields, name: "Winter <Wash>", price: 80, minutes: 45, min_minutes: 45, promo: "New", sale_price: 60, sale_ends: "2027-01-31" });
+  assert.ok(wash.ok);
+  await store.savePackage(null, wash.value);
+  const added = (await store.getCatalog()).packages.at(-1)!;
+  assert.deepEqual({ ...added, id: "" }, { id: "", ...wash.value });
+
+  await store.savePackage(added.id, { ...wash.value, price: 85 });
+  await store.moveItem("packages", added.id, -1);
+  await store.deleteItem("packages", "deep-clean");
+  const after = (await store.getCatalog()).packages;
+  assert.deepEqual(after.map((p) => p.id), ["simple", "essentials", added.id, "signature"]);
+  assert.equal(after[2].price, 85);
+  assert.equal(rest.length, 3);
+  const saved = ((await store.listBookings()) as any[]).find((b) => b.id === booked);
+  assert.equal(saved.package_name, "Deep Clean Detail");
+  assert.equal(saved.price_cents, 44800);
+});
+
+test("saving an add-on clears the starting guess on its time", async () => {
+  const { id, ...trim } = (await store.getCatalog()).addons[1];
+  const edited = parseAddon({ ...trim, minutes: 50 });
+  assert.ok(edited.ok);
+  await store.saveAddon(id, edited.value);
+  const saved = (await store.getCatalog()).addons[1];
+  assert.equal(saved.minutes, 50);
+  assert.equal(saved.time_is_guess, false);
+  await store.saveBanner({ text: "New Year special", ends: "2027-01-31" });
+  assert.deepEqual(await store.getBanner(), { text: "New Year special", ends: "2027-01-31" });
+});
+
+test("bad package details are refused", () => {
+  const good = STARTING_CATALOG.packages[0];
+  assert.equal(parsePackage(good).ok, true);
+  for (const bad of [{ name: " " }, { price: 0 }, { price: 9.5 }, { minutes: 700 }, { min_minutes: 95 }, { sale_price: 139 }, { sale_ends: "soon" }]) {
+    assert.equal(parsePackage({ ...good, ...bad }).ok, false, JSON.stringify(bad));
+  }
+  assert.equal(parseAddon({ name: "Wax", price: 20, minutes: -5 }).ok, false);
+});
+
+test("the homepage follows saved packages, specials and end dates", () => {
+  const none = { text: "", ends: null };
+  const html = renderHome(STARTING_CATALOG, none, DAY);
+  for (const p of STARTING_CATALOG.packages) assert.match(html, new RegExp(`package=${p.id}"[^>]*data-price="${p.price}"`));
+  assert.ok(!html.includes('class="banner"'));
+
+  const packages = STARTING_CATALOG.packages.map((p) =>
+    p.id === "simple" ? { ...p, promo: "<b>Hot</b>", sale_price: 99, sale_ends: DAY } : p.id === "signature" ? { ...p, hidden: true } : p);
+  const edited = (today: string) => renderHome({ ...STARTING_CATALOG, packages }, { text: "New Year", ends: DAY }, today);
+  assert.match(edited(DAY), /package=simple"[^>]*data-price="99"/);
+  assert.ok(edited(DAY).includes('class="banner"') && !edited(DAY).includes("<b>Hot") && !edited(DAY).includes("package=signature"));
+  assert.match(edited("2027-01-06"), /package=simple"[^>]*data-price="139"/);
+  assert.ok(!edited("2027-01-06").includes('class="banner"'));
 });

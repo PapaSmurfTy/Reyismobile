@@ -1,4 +1,4 @@
-import { ADDONS, CITIES, findPackage } from "./catalog.ts";
+import { CITIES } from "./catalog.ts";
 
 export type BookingInput = {
   packageId: string; addonIds: string[]; date: string; time: string;
@@ -15,7 +15,8 @@ export function parseBooking(body: any): { ok: true; value: BookingInput } | { o
   const text = (key: string, max: number) => String(body?.[key] ?? "").trim().slice(0, max);
   const fail = (error: string) => ({ ok: false as const, error });
 
-  if (!findPackage(body?.packageId)) return fail("Pick a package.");
+  const packageId = text("packageId", 40);
+  if (!packageId) return fail("Pick a package.");
   const date = text("date", 10);
   const time = text("time", 5);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return fail("Pick a day and time.");
@@ -30,7 +31,6 @@ export function parseBooking(body: any): { ok: true; value: BookingInput } | { o
   const vehicle = text("vehicle", 80);
   if (vehicle.length < 3) return fail("Enter your car's year, make and model.");
 
-  const wanted: unknown[] = Array.isArray(body?.addonIds) ? body.addonIds : [];
-  const addonIds = ADDONS.filter((a) => wanted.includes(a.id)).map((a) => a.id);
-  return { ok: true, value: { packageId: body.packageId, addonIds, date, time, name, phone, address, city, vehicle, notes: text("notes", 500) } };
+  const addonIds = Array.isArray(body.addonIds) ? body.addonIds.slice(0, 50).map(String) : [];
+  return { ok: true, value: { packageId, addonIds, date, time, name, phone, address, city, vehicle, notes: text("notes", 500) } };
 }
