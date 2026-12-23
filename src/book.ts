@@ -1,4 +1,4 @@
-import { addonPrice, CITIES, escapeHtml as esc, priceNow, timeLabel, totalMinutes, type Catalog, type Package } from "../lib/catalog.ts";
+import { addonPrice, CATEGORIES, CITIES, escapeHtml as esc, priceNow, timeLabel, totalMinutes, type Catalog, type Package } from "../lib/catalog.ts";
 import { clock, CLOSE, OPEN, riversideNow, shortDay, type Day } from "../lib/schedule.ts";
 
 type Availability = { depositCents: number; days: Day[] };
@@ -28,8 +28,7 @@ function layout() {
     ${params.has("canceled") ? '<p class="err" role="status">Your deposit wasn’t paid, so nothing is booked yet. Pick a time to try again.</p>' : ""}
     <form novalidate>
       <fieldset class="card"><legend><h2>1. Your package</h2></legend>
-        ${catalog.packages.map((p) => choice("radio", "package", p.id, p === state.pkg,
-          `<span><b>${esc(p.name)}</b><small>${esc(p.best_for)}${p.best_for ? ". " : ""}${timeLabel(p)}.</small></span><strong>$${priceNow(p, today)}</strong>`)).join("")}
+        <div id="packages"></div>
         ${catalog.addons.length ? `<details style="margin-top:18px"><summary>Add something extra</summary>
           <div class="pills">${catalog.addons.map((a) => choice("checkbox", "addon", a.id, false, `${esc(a.name)}<b>${addonPrice(a)}</b>`)).join("")}</div>
         </details>` : ""}
@@ -53,8 +52,31 @@ function layout() {
         <p class="fine">By booking, you agree Rey can text you about this appointment. <a href="/privacy/">Privacy</a></p>
       </div>
     </form>`;
+  drawPackages();
   root.addEventListener("change", onChange);
   $("form").addEventListener("submit", submit);
+}
+
+const inCategory = (id: string) => catalog.packages.filter((p) => p.category === id);
+const favorite = (list: Package[]) => list.find((p) => p.best_seller) ?? list[0];
+
+function drawPackages() {
+  const groups = CATEGORIES.filter((g) => inCategory(g.id).length);
+  $("#packages").innerHTML = `
+    ${groups.length > 1 ? `<div class="pkg-tabs" role="group" aria-label="Kinds of packages">${groups.map((g) =>
+      `<button type="button" data-category="${g.id}" aria-pressed="${g.id === state.pkg.category}">${g.name}</button>`).join("")}</div>` : ""}
+    ${inCategory(state.pkg.category).map((p) => choice("radio", "package", p.id, p === state.pkg,
+      `<span><b>${esc(p.name)}</b><small>${esc(p.best_for)}${p.best_for ? ". " : ""}${timeLabel(p)}.</small></span><strong>$${priceNow(p, today)}</strong>`)).join("")}`;
+  $("#packages").onclick = (event) => {
+    const category = (event.target as HTMLElement).closest("button")?.dataset.category;
+    if (!category || category === state.pkg.category) return;
+    // The new tab starts on its best seller, so the total never shows a package that's out of sight.
+    state.pkg = favorite(inCategory(category));
+    drawPackages();
+    $(`[data-category="${category}"]`).focus();
+    drawSummary();
+    void loadTimes();
+  };
 }
 
 const picked = () => catalog.addons.filter((a) => state.addons.has(a.id));
@@ -211,7 +233,7 @@ async function start() {
     if (!response.ok) throw new Error(String(response.status));
     catalog = await response.json();
     const { packages } = catalog;
-    const first = packages.find((p) => p.id === params.get("package")) ?? packages.find((p) => p.best_seller) ?? packages[0];
+    const first = packages.find((p) => p.id === params.get("package")) ?? favorite(packages);
     if (!first) throw new Error("No packages are visible");
     state.pkg = first;
   } catch {

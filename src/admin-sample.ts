@@ -3,11 +3,11 @@ import { STARTING_CATALOG, type Banner, type Catalog } from "../lib/catalog.ts";
 import { addDays, riversideNow } from "../lib/schedule.ts";
 
 type Sample = Catalog & { banner: Banner };
-const KEY = "sample-catalog";
+const KEY = "sample-catalog-2";
 
 /** Package edits in the #demo view last until the tab closes. */
-export function keepSample({ packages, addons, banner }: Sample) {
-  try { sessionStorage.setItem(KEY, JSON.stringify({ packages, addons, banner })); } catch { /* storage is blocked */ }
+export function keepSample({ packages, addons, sections, banner }: Sample) {
+  try { sessionStorage.setItem(KEY, JSON.stringify({ packages, addons, sections, banner })); } catch { /* storage is blocked */ }
 }
 export function sampleCatalog(): Sample {
   try {

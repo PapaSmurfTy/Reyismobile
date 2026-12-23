@@ -7,12 +7,15 @@ CREATE TABLE settings (
   -- One line across the top of the homepage. Empty means no banner.
   banner_text TEXT NOT NULL DEFAULT '',
   banner_ends DATE,
+  show_interior BOOLEAN NOT NULL DEFAULT TRUE,
+  show_exterior BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 INSERT INTO settings (id) VALUES (1);
 
 CREATE TABLE packages (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  category TEXT NOT NULL CHECK (category IN ('full', 'interior', 'exterior')),
   name TEXT NOT NULL,
   price INTEGER NOT NULL CHECK (price > 0),
   min_minutes INTEGER NOT NULL,
@@ -26,13 +29,20 @@ CREATE TABLE packages (
   sale_price INTEGER CHECK (sale_price > 0 AND sale_price < price),
   sale_ends DATE,
   hidden BOOLEAN NOT NULL DEFAULT FALSE,
+  time_is_guess BOOLEAN NOT NULL DEFAULT FALSE,
   position INTEGER NOT NULL
 );
-INSERT INTO packages (id, name, price, min_minutes, minutes, best_for, outside, inside, protection, best_seller, position) VALUES
-  ('simple', 'Simple Detail', 139, 60, 90, 'Well-kept cars that need a refresh', 'Foam pre-wash, two-bucket hand wash, bug and tar removal, wheels, tires and door jambs', 'Vacuum, light wipe-down, streak-free glass', 'Paint sealant that lasts up to 3 months', FALSE, 1),
-  ('essentials', 'Essentials Detail', 199, 90, 120, 'Cars that need a real reset', 'Everything in the Simple wash, with wheels, wells and jambs detailed', 'Detailed vacuum, every surface and crevice cleaned and conditioned, light steam', 'Ceramic sealant that lasts 3 to 4 months', TRUE, 2),
-  ('deep-clean', 'Deep Clean Detail', 349, 180, 240, 'Stains, pet hair and buildup', 'Full wash, plus clay and iron remover to pull out stuck-on grime', 'Full steam cleaning, seats and carpet shampooed, stains treated', 'Paint sealant that lasts up to 3 months', FALSE, 3),
-  ('signature', 'Signature Detail', 469, 240, 300, 'The full restoration', 'Full wash, clay and iron remover, machine polish, black trim restored', 'Deep steam and shampoo, stain and odor removal, fabric and leather protected', 'Ceramic protection on the paint, ceramic coating on the glass', FALSE, 4);
+INSERT INTO packages (id, category, name, price, min_minutes, minutes, best_for, outside, inside, protection, best_seller, time_is_guess, position) VALUES
+  ('simple', 'full', 'Simple Detail', 139, 60, 90, 'Well-kept cars that need a refresh', 'Foam pre-wash, two-bucket hand wash, bug and tar removal, wheels, tires and door jambs', 'Vacuum, light wipe-down, streak-free glass', 'Paint sealant that lasts up to 3 months', FALSE, FALSE, 1),
+  ('essentials', 'full', 'Essentials Detail', 199, 90, 120, 'Cars that need a real reset', 'Everything in the Simple wash, with wheels, wells and jambs detailed', 'Detailed vacuum, every surface and crevice cleaned and conditioned, light steam', 'Ceramic sealant that lasts 3 to 4 months', TRUE, FALSE, 2),
+  ('deep-clean', 'full', 'Deep Clean Detail', 349, 180, 240, 'Stains, pet hair and buildup', 'Full wash, plus clay and iron remover to pull out stuck-on grime', 'Full steam cleaning, seats and carpet shampooed, stains treated', 'Paint sealant that lasts up to 3 months', FALSE, FALSE, 3),
+  ('signature', 'full', 'Signature Detail', 469, 240, 300, 'The full restoration', 'Full wash, clay and iron remover, machine polish, black trim restored', 'Deep steam and shampoo, stain and odor removal, fabric and leather protected', 'Ceramic protection on the paint, ceramic coating on the glass', FALSE, FALSE, 4),
+  ('interior-essentials', 'interior', 'Interior Essentials', 129, 90, 120, 'Lightly used interiors that need a refresh', '', 'Carpets, seats and trunk vacuumed, dash, vents and crevices cleaned, floor mats deep cleaned, light steam, surfaces conditioned, glass cleaned, light odor treatment', '', FALSE, FALSE, 5),
+  ('interior-deep-clean', 'interior', 'Interior Deep Clean', 189, 180, 240, 'Visible dirt or light stains', '', 'Full vacuum and steam cleaning, carpet, seats and upholstery shampooed, light stains removed, floor mats deep cleaned, surfaces conditioned, glass cleaned, odor treatment', '', TRUE, FALSE, 6),
+  ('interior-signature', 'interior', 'Interior Signature', 259, 180, 240, 'Heavy use or years of buildup', '', 'Full vacuum, steam cleaning and sanitizing, carpet, seats and upholstery shampooed, deep stain and odor removal, floor mats deep cleaned, glass cleaned', 'Fabric and leather protected for up to 3 months', FALSE, TRUE, 7),
+  ('exterior-essentials', 'exterior', 'Exterior Essentials', 89, 45, 60, 'Well-kept cars that need a quick wash', 'Foam pre-wash, hand wash, bug and tar removal, wheels, tires, wells and door jambs, tire dressing, glass cleaned', '', 'Paint sealant that lasts up to 3 months', FALSE, TRUE, 8),
+  ('exterior-deep-clean', 'exterior', 'Exterior Deep Clean', 179, 90, 120, 'Rough paint or buildup', 'Foam pre-wash, hand wash, bug and tar removal, clay and iron remover, wheels, wells and jambs detailed, tire dressing, glass cleaned', '', 'Ceramic sealant that lasts 3 to 4 months', TRUE, TRUE, 9),
+  ('exterior-signature', 'exterior', 'Exterior Signature', 299, 150, 180, 'Dull paint, light flaws or maximum shine', 'Foam pre-wash, hand wash, bug and tar removal, clay and iron remover, machine polish, wheels, wells and jambs detailed, glass cleaned', '', 'Ceramic protection on the paint, black trim restored with UV protection for up to 1 year', FALSE, TRUE, 10);
 
 CREATE TABLE addons (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,

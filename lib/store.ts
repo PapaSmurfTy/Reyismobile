@@ -1,5 +1,5 @@
 import { getDatabase } from "@netlify/database";
-import type { Addon, Banner, Catalog, Package } from "./catalog.ts";
+import type { Addon, Banner, Catalog, Package, Sections } from "./catalog.ts";
 import type { BookingInput } from "./booking-input.ts";
 import type { Busy } from "./schedule.ts";
 
@@ -29,16 +29,17 @@ export async function getBanner(): Promise<Banner> {
 export const saveBanner = (b: Banner) => rows("UPDATE settings SET banner_text = $1, banner_ends = $2::date WHERE id = 1", [b.text, b.ends]);
 
 export async function getCatalog(): Promise<Catalog> {
-  const [packages, addons] = await Promise.all([
+  const [packages, addons, [sections]] = await Promise.all([
     rows<Package>(
-      `SELECT id, name, price, min_minutes, minutes, best_for, outside, inside, protection, best_seller, promo, sale_price,
-         to_char(sale_ends, 'YYYY-MM-DD') AS sale_ends, hidden FROM packages ORDER BY position, id`),
+      `SELECT id, category, name, price, min_minutes, minutes, best_for, outside, inside, protection, best_seller, promo, sale_price,
+         to_char(sale_ends, 'YYYY-MM-DD') AS sale_ends, hidden, time_is_guess FROM packages ORDER BY position, id`),
     rows<Addon>("SELECT id, name, price, price_max, minutes, time_is_guess, hidden FROM addons ORDER BY position, id"),
+    rows<Sections>("SELECT show_interior AS interior, show_exterior AS exterior FROM settings WHERE id = 1"),
   ]);
-  return { packages, addons };
+  return { packages, addons, sections };
 }
 
-const PACKAGE_COLUMNS = ["name", "price", "min_minutes", "minutes", "best_for", "outside", "inside", "protection", "best_seller", "promo", "sale_price", "sale_ends", "hidden"] as const;
+const PACKAGE_COLUMNS = ["category", "name", "price", "min_minutes", "minutes", "best_for", "outside", "inside", "protection", "best_seller", "promo", "sale_price", "sale_ends", "hidden", "time_is_guess"] as const;
 const ADDON_COLUMNS = ["name", "price", "price_max", "minutes", "time_is_guess", "hidden"] as const;
 type Table = "packages" | "addons";
 
@@ -56,15 +57,19 @@ export const savePackage = (id: string | null, p: Omit<Package, "id">) => saveIt
 export const saveAddon = (id: string | null, a: Omit<Addon, "id">) => saveItem("addons", ADDON_COLUMNS, id, a);
 export const deleteItem = (table: Table, id: string) => rows(`DELETE FROM ${table} WHERE id = $1`, [id]);
 
-/** Swaps an item with the one before (-1) or after (1) it. */
+/** Swaps an item with its neighbor before (-1) or after (1) it. Packages only trade places inside their own category. */
 export async function moveItem(table: Table, id: string, by: 1 | -1) {
-  const ids = (await rows<{ id: string }>(`SELECT id FROM ${table} ORDER BY position, id`)).map((r) => r.id);
-  const from = ids.indexOf(id);
-  const to = from + by;
-  if (from < 0 || to < 0 || to >= ids.length) return;
-  [ids[from], ids[to]] = [ids[to], ids[from]];
-  await rows(`UPDATE ${table} SET position = array_position($1::text[], id)`, [ids]);
+  const list = await rows<{ id: string; category: string }>(`SELECT id, ${table === "packages" ? "category" : "'' AS category"} FROM ${table} ORDER BY position, id`);
+  const from = list.findIndex((r) => r.id === id);
+  if (from < 0) return;
+  let to = from + by;
+  while (list[to] && list[to].category !== list[from].category) to += by;
+  if (!list[to]) return;
+  [list[from], list[to]] = [list[to], list[from]];
+  await rows(`UPDATE ${table} SET position = array_position($1::text[], id)`, [list.map((r) => r.id)]);
 }
+
+export const saveSections = (s: Sections) => rows("UPDATE settings SET show_interior = $1, show_exterior = $2 WHERE id = 1", [s.interior, s.exterior]);
 
 /** Frees times held by customers who never finished paying their deposit. */
 export async function releaseExpiredHolds() {

@@ -1,5 +1,5 @@
 import { acceptInvite, getUser, handleAuthCallback, login, logout, recoverPassword, requestPasswordRecovery } from "@netlify/identity";
-import { addonPrice, escapeHtml as esc, isCurrent, onSale, shortDate, timeLabel, type Addon, type Banner, type Catalog, type Package } from "../lib/catalog.ts";
+import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, onSale, shortDate, timeLabel, type Addon, type Banner, type Catalog, type Category, type Package } from "../lib/catalog.ts";
 import { parseAddon, parseBanner, parsePackage } from "../lib/catalog-input.ts";
 import { addDays, addMinutes, clock, CLOSE, OPEN, riversideNow, shortDay as dayName } from "../lib/schedule.ts";
 import { keepSample, sampleData } from "./admin-sample.ts";
@@ -28,6 +28,8 @@ let draft = "";
 let blockingDay = "";
 /** The open editor, such as "packages/simple" or "addons/new". */
 let editing = "";
+/** Which list the Packages page shows. */
+let section: Category | "addons" | "special" = "full";
 
 const phoneText = (p: string) => `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}`;
 const when = (b: Booking) => `${dayName(b.starts_at.slice(0, 10))} at ${clock(b.starts_at.slice(11))}`;
@@ -179,14 +181,15 @@ function editor(table: "packages" | "addons", id: string, fields: string, hidden
 }
 
 function packageEditor(p?: Package) {
-  return editor("packages", p?.id ?? "", `
+  const category = p?.category ?? (section as Category);
+  return editor("packages", p?.id ?? "", `<input type="hidden" name="category" value="${category}">
     ${field("Name", "name", p?.name ?? "", 'required maxlength="50"', "wide")}
     ${field("Price ($)", "price", p?.price ?? "", `${WHOLE} required`)}
     ${field("Best for", "best_for", p?.best_for ?? "", 'maxlength="120"')}
     ${field("Shortest time (minutes)", "min_minutes", p?.min_minutes ?? 60, `${MINUTES} min="15" max="660" required`)}
     ${field("Longest time (minutes)", "minutes", p?.minutes ?? 90, `${MINUTES} min="15" max="660" required`)}
     <p class="fine wide">Customers see both times. The calendar sets aside the longest one.</p>
-    ${area("What’s done outside", "outside", p?.outside ?? "")}${area("What’s done inside", "inside", p?.inside ?? "")}${area("Protection", "protection", p?.protection ?? "")}
+    ${category === "interior" ? "" : area("What’s done outside", "outside", p?.outside ?? "")}${category === "exterior" ? "" : area("What’s done inside", "inside", p?.inside ?? "")}${area("Protection", "protection", p?.protection ?? "")}
     <h3 class="wide">Make it stand out</h3>
     <div class="wide">${check("Best seller", "best_seller", p?.best_seller ?? false)}</div>
     ${field("Promotion label (optional)", "promo", p?.promo ?? "", 'maxlength="30" placeholder="New Year special"', "wide")}
@@ -211,25 +214,49 @@ function itemRow(table: "packages" | "addons", item: Package | Addon, at: number
 }
 
 function packagesPage() {
-  const today = riversideNow().slice(0, 10);
-  const { packages, addons, banner } = data;
-  const packageRow = (p: Package, i: number) => {
-    const sale = p.sale_price === null ? "" : onSale(p, today) ? `, special $${p.sale_price}${p.sale_ends ? ` through ${shortDate(p.sale_ends)}` : ""}` : ", special ended";
-    return itemRow("packages", p, i, packages.length, `$${p.price}${sale} · ${timeLabel(p)}`, (p.best_seller ? tag("Best seller", "top") : "") + (p.promo ? tag(p.promo, "promo") : ""));
-  };
-  const addonRow = (a: Addon, i: number) =>
-    itemRow("addons", a, i, addons.length, `${addonPrice(a)} · ${a.minutes ? `adds ${a.minutes} min` : "adds no time"}`, a.time_is_guess ? tag("Check the time", "warn") : "");
-  const list = <T extends { id: string }>(table: string, items: T[], row: (x: T, i: number) => string, edit: (x?: T) => string, add: string) =>
-    items.map((x, i) => (editing === `${table}/${x.id}` ? edit(x) : row(x, i))).join("")
-    + (editing === `${table}/new` ? edit() : `<button class="btn btn-main add" data-edit="${table}/new">${add}</button>`);
-  const guesses = addons.filter((a) => a.time_is_guess).length;
+  const sections = [...CATEGORIES, { id: "addons" as const, name: "Add-ons" }, { id: "special" as const, name: "Special" }];
+  const body = section === "addons" ? addonsSection() : section === "special" ? specialSection() : packageSection(section);
   return `<h1>Packages</h1><p>What you save here shows on your website and booking calendar. Jobs already booked keep their price and time.</p>
-    <form class="set" data-form="banner"><h2>Special at the top of your site</h2><p>${banner.text ? (isCurrent(banner.ends, today) ? "Showing now." : "Ended, so it’s not showing.") : "Nothing showing. Type a line to turn it on."}</p>
+    <nav class="pkg-tabs" aria-label="Kinds of packages">${sections.map((x) =>
+      `<button data-section="${x.id}" ${x.id === section ? 'aria-current="true"' : ""}>${x.name}</button>`).join("")}</nav>${body}`;
+}
+
+function itemList<T extends { id: string }>(table: string, items: T[], row: (x: T, i: number) => string, edit: (x?: T) => string, add: string) {
+  return items.map((x, i) => (editing === `${table}/${x.id}` ? edit(x) : row(x, i))).join("")
+    + (editing === `${table}/new` ? edit() : `<button class="btn btn-main add" data-edit="${table}/new">${add}</button>`);
+}
+
+const CHECK_TIMES = '<p class="hint">The times marked “Check the time” are our guesses. Open each one, set your own minutes and save.</p>';
+
+function packageSection(category: Category) {
+  const today = riversideNow().slice(0, 10);
+  const packages = data.packages.filter((p) => p.category === category);
+  const kind = category === "full" ? "full detail" : category;
+  const on = category === "full" || data.sections[category];
+  const row = (p: Package, i: number) => {
+    const sale = p.sale_price === null ? "" : onSale(p, today) ? `, special $${p.sale_price}${p.sale_ends ? ` through ${shortDate(p.sale_ends)}` : ""}` : ", special ended";
+    const tags = (p.best_seller ? tag("Best seller", "top") : "") + (p.promo ? tag(p.promo, "promo") : "") + (p.time_is_guess ? tag("Check the time", "warn") : "");
+    return itemRow("packages", p, i, packages.length, `$${p.price}${sale} · ${timeLabel(p)}`, tags);
+  };
+  return `${category === "full" ? "" : `<div class="set show-set"><div class="row"><div><h2>Show ${kind} packages</h2><p>${on ? "On. Customers can see and book them." : "Off. They’re hidden from your website, and saved here."}</p></div>
+      <label class="switch"><input type="checkbox" role="switch" data-show="${category}" aria-label="Show ${kind} packages" ${on ? "checked" : ""}><span></span></label></div></div>`}
+    ${packages.some((p) => p.time_is_guess) ? CHECK_TIMES : ""}
+    ${itemList("packages", packages, row, packageEditor, `Add ${category === "full" ? "a" : "an"} ${kind} package`)}`;
+}
+
+function addonsSection() {
+  const { addons } = data;
+  const row = (a: Addon, i: number) =>
+    itemRow("addons", a, i, addons.length, `${addonPrice(a)} · ${a.minutes ? `adds ${a.minutes} min` : "adds no time"}`, a.time_is_guess ? tag("Check the time", "warn") : "");
+  return `${addons.some((a) => a.time_is_guess) ? CHECK_TIMES : ""}${itemList("addons", addons, row, addonEditor, "Add an add-on")}`;
+}
+
+function specialSection() {
+  const { banner } = data;
+  const status = !banner.text ? "Nothing showing. Type a line to turn it on." : isCurrent(banner.ends, riversideNow().slice(0, 10)) ? "Showing now." : "Ended, so it’s not showing.";
+  return `<form class="set" data-form="banner"><h2>Special at the top of your site</h2><p>${status}</p>
       <div class="fields">${field("What it says", "text", banner.text, 'maxlength="120" placeholder="New Year special: Essentials Detail for $179"', "wide")}
-      ${field("Last day (optional)", "ends", banner.ends ?? "", 'type="date"')}</div><button class="btn btn-main">Save special</button></form>
-    <section class="group"><h2>Packages</h2>${list("packages", packages, packageRow, packageEditor, "Add a package")}</section>
-    <section class="group"><h2>Add-ons</h2>${guesses ? "<p>The times marked “Check the time” are our guesses. Open each one, set your own minutes and save.</p>" : ""}
-      ${list("addons", addons, addonRow, addonEditor, "Add an add-on")}</section>`;
+      ${field("Last day (optional)", "ends", banner.ends ?? "", 'type="date"')}</div><button class="btn btn-main">Save special</button></form>`;
 }
 
 /** The demo's stand-in for the database. */
@@ -292,18 +319,26 @@ app.addEventListener("click", async (event) => {
     const added = (target as HTMLInputElement).checked;
     await change("PATCH", `bookings/${booking.id}`, { in_detailermade: added }, () => { booking.in_detailermade = added; });
   }
+  if (d.section) { section = d.section as typeof section; editing = ""; draw(); }
+  if (d.show) {
+    const sections = { ...data.sections, [d.show]: (target as HTMLInputElement).checked };
+    const ok = await change("PUT", "sections", sections, () => { data.sections = sections; });
+    if (ok) toast(`${d.show === "interior" ? "Interior" : "Exterior"} packages are ${(sections as Record<string, boolean>)[d.show] ? "on" : "off"}.`);
+  }
   if (d.edit !== undefined) {
     editing = d.edit;
     draw();
-    app.querySelector<HTMLInputElement>(".edit input")?.focus();
+    app.querySelector<HTMLInputElement>(".edit [name=name]")?.focus();
   }
   if (d.move) {
     const by = Number(d.move);
     const [table, id] = d.path!.split("/") as ["packages" | "addons", string];
     await change("PATCH", d.path!, { move: by }, () => {
-      const items = data[table] as { id: string }[];
+      const items = data[table] as { id: string; category?: string }[];
       const from = items.findIndex((x) => x.id === id);
-      [items[from], items[from + by]] = [items[from + by], items[from]];
+      let to = from + by;
+      while (items[to] && items[to].category !== items[from].category) to += by;
+      if (items[to]) [items[from], items[to]] = [items[to], items[from]];
     });
   }
   if (d.remove) {

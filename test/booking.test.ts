@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { NetlifyDB } from "@netlify/database-dev";
 import { parseBooking, usPhone } from "../lib/booking-input.ts";
 import { parseAddon, parsePackage } from "../lib/catalog-input.ts";
-import { STARTING_CATALOG, timeLabel, totalMinutes } from "../lib/catalog.ts";
+import { offered, STARTING_CATALOG, timeLabel, totalMinutes } from "../lib/catalog.ts";
 import { renderHome } from "../lib/home.ts";
 import { nextOpening, openTimes, riversideNow } from "../lib/schedule.ts";
 import { reviewsHtml } from "../lib/reviews.ts";
@@ -144,6 +144,7 @@ test("add-ons add their minutes to the job", () => {
   assert.equal(totalMinutes(packages[0], chosen), 90 + 30 + 60);
   assert.ok(!openTimes(DAY, 180, 0, NOW, [job("15:00", "16:30")]).includes("12:30"));
   assert.equal(timeLabel({ min_minutes: 60, minutes: 90 }), "1 to 1.5 hours");
+  assert.equal(timeLabel({ min_minutes: 45, minutes: 60 }), "45 to 60 minutes");
 });
 
 test("Rey can add, edit, move and delete packages without changing booked jobs", async () => {
@@ -160,9 +161,9 @@ test("Rey can add, edit, move and delete packages without changing booked jobs",
   await store.moveItem("packages", added.id, -1);
   await store.deleteItem("packages", "deep-clean");
   const after = (await store.getCatalog()).packages;
-  assert.deepEqual(after.map((p) => p.id), ["simple", "essentials", added.id, "signature"]);
+  assert.deepEqual(after.filter((p) => p.category === "full").map((p) => p.id), ["simple", "essentials", added.id, "signature"]);
   assert.equal(after[2].price, 85);
-  assert.equal(rest.length, 3);
+  assert.equal(rest.length, 9);
   const saved = ((await store.listBookings()) as any[]).find((b) => b.id === booked);
   assert.equal(saved.package_name, "Deep Clean Detail");
   assert.equal(saved.price_cents, 44800);
@@ -212,4 +213,23 @@ test("Yelp's script loads only when there are reviews to show", () => {
   assert.ok(!reviewsHtml([]).includes("widgets.js"));
   const html = reviewsHtml([{ id: "abc", name: "A <b>", url: "https://www.yelp.com/biz/x?hrid=abc" }]);
   assert.ok(html.includes('data-review-id="abc"') && html.includes("widgets.js") && !html.includes("<b>"));
+});
+
+test("interior and exterior packages switch off as a group and keep their own order", async () => {
+  const before = await store.getCatalog();
+  await store.saveSections({ interior: false, exterior: true });
+  const c = await store.getCatalog();
+  assert.equal(c.packages.length, before.packages.length);
+  assert.ok(!offered(c).some((p) => p.category === "interior") && offered(c).some((p) => p.category === "exterior"));
+  const html = renderHome(c, { text: "", ends: null }, DAY, { nextOpen: null, depositsOn: false });
+  assert.ok(!html.includes("package=interior-") && !html.includes("tab-interior") && html.includes("tab-exterior"));
+
+  const inside = async () => (await store.getCatalog()).packages.filter((p) => p.category === "interior").map((p) => p.id);
+  await store.moveItem("packages", "interior-essentials", -1);
+  assert.deepEqual(await inside(), ["interior-essentials", "interior-deep-clean", "interior-signature"]);
+  await store.moveItem("packages", "interior-essentials", 1);
+  assert.deepEqual(await inside(), ["interior-deep-clean", "interior-essentials", "interior-signature"]);
+
+  const onlyFull = renderHome({ ...c, sections: { interior: false, exterior: false } }, { text: "", ends: null }, DAY, { nextOpen: null, depositsOn: false });
+  assert.ok(!onlyFull.includes('role="tablist"'));
 });

@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import Stripe from "stripe";
 import { parseBooking } from "../../lib/booking-input.ts";
-import { priceNow, totalMinutes, visible } from "../../lib/catalog.ts";
+import { offered, priceNow, totalMinutes, visible } from "../../lib/catalog.ts";
 import { json, problem, readJson } from "../../lib/http.ts";
 import { addDays, DAYS_AHEAD, openTimes, riversideNow } from "../../lib/schedule.ts";
 import { attachCheckout, getBusy, getCatalog, getSettings, insertBooking, releaseExpiredHolds, releaseHold } from "../../lib/store.ts";
@@ -16,7 +16,7 @@ export default async (req: Request) => {
   if (!parsed.ok) return problem(parsed.error, 400);
   const booking = parsed.value;
   const catalog = await getCatalog();
-  const pkg = visible(catalog.packages).find((p) => p.id === booking.packageId);
+  const pkg = offered(catalog).find((p) => p.id === booking.packageId);
   if (!pkg) return problem("That package isn't offered anymore. Refresh the page to see the current ones.", 409);
   const addons = visible(catalog.addons).filter((a) => booking.addonIds.includes(a.id));
 

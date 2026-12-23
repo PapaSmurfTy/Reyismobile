@@ -2,7 +2,7 @@ import type { Config, Context } from "@netlify/functions";
 import { getUser } from "@netlify/identity";
 import { usPhone } from "../../lib/booking-input.ts";
 import { json, problem, readJson } from "../../lib/http.ts";
-import { parseAddon, parseBanner, parsePackage } from "../../lib/catalog-input.ts";
+import { parseAddon, parseBanner, parsePackage, parseSections } from "../../lib/catalog-input.ts";
 import { riversideNow } from "../../lib/schedule.ts";
 import * as store from "../../lib/store.ts";
 
@@ -59,6 +59,12 @@ export default async (req: Request, context: Context) => {
   const body = await readJson(req);
   if (route === "PUT settings") return updateSettings(body);
   if (resource === "packages" || resource === "addons") return editCatalog(req.method, resource, id, body);
+  if (route === "PUT sections") {
+    const parsed = parseSections(body);
+    if (!parsed.ok) return problem(parsed.error, 400);
+    await store.saveSections(parsed.value);
+    return json({ ok: true });
+  }
   if (route === "PUT banner") {
     const parsed = parseBanner(body);
     if (!parsed.ok) return problem(parsed.error, 400);

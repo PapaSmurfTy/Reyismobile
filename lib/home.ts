@@ -1,6 +1,6 @@
 import { clock, shortDay } from "./schedule.ts";
 import { reviewsHtml, REVIEWS } from "./reviews.ts";
-import { addonPrice, escapeHtml as esc, isCurrent, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
+import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, offered, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
 
 /** Facts read live from the calendar and settings. nextOpen is a "YYYY-MM-DDTHH:MM" start time. */
 export type Live = { nextOpen: string | null; depositsOn: boolean };
@@ -15,15 +15,17 @@ export function bannerHtml(banner: Banner, today: string): string {
 }
 
 export function quickHtml(c: Catalog, today: string): string {
-  const list = visible(c.packages);
+  const all = offered(c);
+  const full = all.filter((p) => p.category === "full");
+  const list = full.length ? full : all;
   // Four fit across. Best sellers and specials always make it in, in Rey's order.
   const top = new Set([...list].sort((a, b) => Number(b.best_seller || onSale(b, today)) - Number(a.best_seller || onSale(a, today))).slice(0, 4));
   return `<div class="quick">${list.filter((p) => top.has(p)).map((p) =>
     `<a href="/book/?package=${p.id}"><b>${esc(shortName(p))}</b><strong>${priceHtml(p, today)}</strong><span>${p.best_seller ? "Best seller, " : ""}${timeLabel(p)}</span></a>`).join("")}</div>`;
 }
 
-export function packagesHtml(c: Catalog, today: string): string {
-  return visible(c.packages).map((p) => {
+function cardsHtml(packages: Package[], today: string): string {
+  return packages.map((p) => {
     const rows = [["Outside", p.outside], ["Inside", p.inside], ["Protection", p.protection]].filter(([, text]) => text);
     const featured = p.best_seller || Boolean(p.promo) || onSale(p, today);
     return `
@@ -39,6 +41,15 @@ export function packagesHtml(c: Catalog, today: string): string {
   }).join("");
 }
 
+/** One tab for each kind of package that has something to show. A single kind needs no tabs. */
+export function packagesHtml(c: Catalog, today: string): string {
+  const groups = CATEGORIES.map((g) => ({ ...g, packages: offered(c).filter((p) => p.category === g.id) })).filter((g) => g.packages.length);
+  if (groups.length < 2) return `<div class="pkgs">${cardsHtml(groups[0]?.packages ?? [], today)}</div>`;
+  return `<div class="pkg-tabs" role="tablist" aria-label="Kinds of packages">${groups.map((g, i) =>
+    `<button role="tab" id="tab-${g.id}" aria-controls="panel-${g.id}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ""}>${g.name}</button>`).join("")}</div>
+    ${groups.map((g, i) => `<div class="pkgs" role="tabpanel" id="panel-${g.id}" aria-labelledby="tab-${g.id}"${i ? " hidden" : ""}>${cardsHtml(g.packages, today)}</div>`).join("")}`;
+}
+
 export function addonsHtml(c: Catalog): string {
   const list = visible(c.addons);
   return `<details class="addon-list"><summary>See all ${list.length} add-ons and prices</summary><ul class="addons">
@@ -49,7 +60,12 @@ export function nextOpenHtml({ nextOpen }: Live): string {
   return nextOpen ? `<p class="next">Next opening: <b>${shortDay(nextOpen.slice(0, 10))} at ${clock(nextOpen.slice(11))}</b></p>` : "";
 }
 
-const timesAnswer = (c: Catalog) => visible(c.packages).map((p) => `${esc(p.name)}: ${timeLabel(p)}.`).join("<br>");
+const timesAnswer = (c: Catalog) => CATEGORIES.map((g) => {
+  const packages = offered(c).filter((p) => p.category === g.id);
+  if (!packages.length) return "";
+  const range = { min_minutes: Math.min(...packages.map((p) => p.min_minutes)), minutes: Math.max(...packages.map((p) => p.minutes)) };
+  return `${g.name} packages take ${timeLabel(range)}. `;
+}).join("") + "Each package shows its own time.";
 
 export const renderHome = (c: Catalog, banner: Banner, today: string, live: Live) => `<!doctype html>
 <html lang="en">
@@ -137,8 +153,7 @@ ${reviewsHtml(REVIEWS)}
   <div class="wrap">
     <h2>Pick your package.</h2>
     <p class="lead">Price can change with size, condition, pet hair and stains. Rey tells you before starting.</p>
-    <div class="pkgs">${packagesHtml(c, today)}</div>
-    <p class="after-pkgs">Just want the outside washed? Car washes start at $89. <a href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%27d%20like%20an%20exterior%20car%20wash.">Text Rey for a time</a>.</p>
+    <div id="package-list">${packagesHtml(c, today)}</div>
   </div>
 </section>
 
@@ -208,9 +223,9 @@ ${reviewsHtml(REVIEWS)}
 <footer>
   <div class="foot">
     <div><a class="logo" href="/" aria-label="ReyisMobile home"></a><p><a href="tel:+17143415326">(714) 341-5326</a><br>7 days a week, 8 AM–7 PM</p></div>
-    <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
     <div class="foot-end"><p class="social"><a href="https://www.instagram.com/reyismobile" target="_blank" rel="noopener" aria-label="ReyisMobile on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"/></svg></a><a href="https://www.facebook.com/share/1AHxoWXDBV/" target="_blank" rel="noopener" aria-label="ReyisMobile on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M13.6 21.5v-8h2.7l.5-3.3h-3.2V8.100c0-1 .4-1.700 1.800-1.700H17V3.600c-.3 0-1.300-.1-2.400-.1-2.500 0-4.200 1.500-4.200 4.200v2.500H7.600v3.300h2.800v8z"/></svg></a></p><p>© 2026 ReyisMobile, <a href="/privacy/">Privacy</a></p></div>
   </div>
+  <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
 </footer>
 <div class="bar"><a class="btn btn-book" href="/book/">Book</a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
 <script>
@@ -218,6 +233,23 @@ const button = document.querySelector(".menu-btn"), menu = document.getElementBy
 const show = (open) => { button.setAttribute("aria-expanded", open); menu.classList.toggle("open", open); };
 button.onclick = () => show(button.getAttribute("aria-expanded") !== "true");
 menu.onclick = () => show(false);
+
+const list = document.getElementById("package-list");
+const openTab = (tab) => list.querySelectorAll("[role=tab]").forEach((t) => {
+  const on = t === tab;
+  t.setAttribute("aria-selected", on);
+  t.tabIndex = on ? 0 : -1;
+  document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+});
+list.addEventListener("click", (event) => { const tab = event.target.closest("[role=tab]"); if (tab) openTab(tab); });
+list.addEventListener("keydown", (event) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step || !event.target.matches("[role=tab]")) return;
+  const tabs = [...list.querySelectorAll("[role=tab]")];
+  const next = tabs[(tabs.indexOf(event.target) + step + tabs.length) % tabs.length];
+  openTab(next);
+  next.focus();
+});
 
 // iPhones in Low Power Mode refuse to start any video. An animated picture still moves there, so it takes over.
 const wash = document.getElementById("wash");

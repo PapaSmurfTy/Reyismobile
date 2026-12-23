@@ -1,5 +1,5 @@
 import type { Config } from "@netlify/functions";
-import { STARTING_CATALOG, visible } from "../../lib/catalog.ts";
+import { offered, STARTING_CATALOG } from "../../lib/catalog.ts";
 import { renderHome } from "../../lib/home.ts";
 import { nextOpening, riversideNow } from "../../lib/schedule.ts";
 import { getBanner, getBusy, getCatalog, getSettings } from "../../lib/store.ts";
@@ -11,7 +11,7 @@ export default async () => {
   let cdn = "public, max-age=30, stale-while-revalidate=300";
   try {
     const [catalog, banner, settings, busy] = await Promise.all([getCatalog(), getBanner(), getSettings(), getBusy(today)]);
-    const lengths = visible(catalog.packages).map((p) => p.minutes);
+    const lengths = offered(catalog).map((p) => p.minutes);
     const nextOpen = lengths.length ? nextOpening(Math.min(...lengths), settings.break_minutes, now, busy) : null;
     html = renderHome(catalog, banner, today, { nextOpen, depositsOn: settings.deposits_on });
   } catch (error) {
