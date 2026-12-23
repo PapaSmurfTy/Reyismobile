@@ -227,7 +227,7 @@ ${reviewsHtml(REVIEWS)}
   </div>
   <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
 </footer>
-<div class="bar"><a class="btn btn-book" href="/book/">Book</a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
+<div class="bar away"><a class="btn btn-book" href="/book/">Ready to book? <span aria-hidden="true">→</span></a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
 <script>
 const button = document.querySelector(".menu-btn"), menu = document.getElementById("menu");
 const show = (open) => { button.setAttribute("aria-expanded", open); menu.classList.toggle("open", open); };
@@ -279,6 +279,14 @@ if (row) {
   const update = () => { arrows[0].disabled = row.scrollLeft < 8; arrows[1].disabled = row.scrollLeft + row.clientWidth > row.scrollWidth - 8; };
   row.addEventListener("scroll", update, { passive: true }); addEventListener("resize", update); update();
 }
+
+// On computers the button follows along, and steps aside while the first or last big booking button is on screen.
+const bar = document.querySelector(".bar"), big = new Set();
+const watcher = new IntersectionObserver((seen) => {
+  seen.forEach((s) => big[s.isIntersecting ? "add" : "delete"](s.target));
+  bar.classList.toggle("away", big.size > 0);
+});
+document.querySelectorAll(".hero .btn-book, .last .btn-book").forEach((b) => watcher.observe(b));
 </script>
 </body>
 </html>
