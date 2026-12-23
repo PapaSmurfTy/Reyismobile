@@ -1,0 +1,23 @@
+{
+  "name": "reyismobile-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/admin.ts src/book.ts --bundle --minify --format=esm --target=es2020 --outdir=public/js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1",
+    "@netlify/identity": "^2.0.1",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "@netlify/database-dev": "^1.0.2",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
