@@ -8,6 +8,10 @@ const NOTICE_MINUTES = 180;
 export type Busy = { start: string; end: string };
 export type Day = { date: string; times: string[] };
 
+export const clock = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? "AM" : "PM"}`;
+export const shortDay = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
 export const addMinutes = (stamp: string, amount: number) =>
   new Date(Date.parse(`${stamp}:00Z`) + amount * 60_000).toISOString().slice(0, 16);
 
@@ -42,4 +46,10 @@ export function openDays(jobMinutes: number, breakMinutes: number, now: string, 
     const date = addDays(now.slice(0, 10), i);
     return { date, times: openTimes(date, jobMinutes, breakMinutes, now, busy) };
   });
+}
+
+/** The soonest start on the calendar for a job this long, or null when nothing is open. */
+export function nextOpening(jobMinutes: number, breakMinutes: number, now: string, busy: Busy[]): string | null {
+  const day = openDays(jobMinutes, breakMinutes, now, busy).find((d) => d.times.length);
+  return day ? `${day.date}T${day.times[0]}` : null;
 }

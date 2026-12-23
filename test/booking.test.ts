@@ -5,7 +5,7 @@ import { parseBooking, usPhone } from "../lib/booking-input.ts";
 import { parseAddon, parsePackage } from "../lib/catalog-input.ts";
 import { STARTING_CATALOG, timeLabel, totalMinutes } from "../lib/catalog.ts";
 import { renderHome } from "../lib/home.ts";
-import { openTimes, riversideNow } from "../lib/schedule.ts";
+import { nextOpening, openTimes, riversideNow } from "../lib/schedule.ts";
 import * as store from "../lib/store.ts";
 
 const db = new NetlifyDB({ logger: () => {} });
@@ -189,16 +189,20 @@ test("bad package details are refused", () => {
 });
 
 test("the homepage follows saved packages, specials and end dates", () => {
+  const live = { nextOpen: `${DAY}T11:00`, depositsOn: false };
   const none = { text: "", ends: null };
-  const html = renderHome(STARTING_CATALOG, none, DAY);
+  const html = renderHome(STARTING_CATALOG, none, DAY, live);
   for (const p of STARTING_CATALOG.packages) assert.match(html, new RegExp(`package=${p.id}"[^>]*data-price="${p.price}"`));
   assert.ok(!html.includes('class="banner"'));
+  assert.ok(html.includes("Next opening: <b>Tue, Jan 5 at 11:00 AM</b>"));
+  assert.equal(nextOpening(90, 0, NOW, [{ start: "2027-01-04T08:00", end: "2027-01-05T10:00" }]), `${DAY}T10:00`);
 
   const packages = STARTING_CATALOG.packages.map((p) =>
     p.id === "simple" ? { ...p, promo: "<b>Hot</b>", sale_price: 99, sale_ends: DAY } : p.id === "signature" ? { ...p, hidden: true } : p);
-  const edited = (today: string) => renderHome({ ...STARTING_CATALOG, packages }, { text: "New Year", ends: DAY }, today);
+  const edited = (today: string) => renderHome({ ...STARTING_CATALOG, packages }, { text: "New Year", ends: DAY }, today, live);
   assert.match(edited(DAY), /package=simple"[^>]*data-price="99"/);
   assert.ok(edited(DAY).includes('class="banner"') && !edited(DAY).includes("<b>Hot") && !edited(DAY).includes("package=signature"));
+  assert.ok(edited(DAY).includes("Save $40 through Jan 5"));
   assert.match(edited("2027-01-06"), /package=simple"[^>]*data-price="139"/);
   assert.ok(!edited("2027-01-06").includes('class="banner"'));
 });

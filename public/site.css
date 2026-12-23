@@ -2,6 +2,8 @@
 @font-face { font-family: Figtree; src: url(/fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 :root {
   --ink: #0a3350; --navy: #0b3f63; --navy-hover: #0f5482; --line: #0a335024; --tint: #e6f6f5; --soft: #d5efeb;
+  /* Orange sits opposite the blues, so it stands out most. Only booking buttons use it. */
+  --book: #ff9233; --book-hover: #ffa655;
   --sky: linear-gradient(115deg, #a5dbfb 0%, #8fd8ee 34%, #8fe0cf 66%, #a4e6ad 100%);
   --edge: max(24px, calc((100vw - 1312px) / 2));
 }
@@ -22,6 +24,7 @@ section[id], #questions { scroll-margin-top: 24px; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border: 0; border-radius: 14px; font: 700 18px/1.2 Figtree, sans-serif; text-decoration: none; text-align: center; cursor: pointer; }
 .btn-main { background: var(--navy); color: #fff; } .btn-main:hover { background: var(--navy-hover); }
+.btn-book { background: var(--book); color: var(--ink); font-weight: 800; box-shadow: 0 6px 18px #c25a0040; } .btn-book:hover { background: var(--book-hover); }
 .btn-white { background: #fff; } .btn-white:hover { background: #f0fafa; }
 .btn-soft { background: var(--soft); color: var(--ink); } .btn-soft:hover { background: #c4e8e2; }
 .btn[disabled] { opacity: .5; cursor: default; }
@@ -37,6 +40,7 @@ section[id], #questions { scroll-margin-top: 24px; }
 
 .hero { display: grid; grid-template-columns: 1fr minmax(0, 46%); gap: 56px; padding: 22px 0 0 var(--edge); align-items: center; }
 .hero-text p { font-size: 21px; margin: 24px 0 32px; max-width: 31em; }
+.next { font-weight: 600; } .hero-text .next { font-size: 18px; margin: 16px 0 0; }
 .facts { list-style: none; padding: 0; margin-top: 28px; display: flex; flex-wrap: wrap; gap: 4px 26px; font-weight: 600; font-size: 17px; }
 .hero-photo { height: 560px; border-radius: 44px 0 0 44px; overflow: hidden; }
 .hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; }
@@ -53,14 +57,16 @@ section[id], #questions { scroll-margin-top: 24px; }
 .pair-photos div + div span { background: #a4e6ad; }
 .pair figcaption { margin-top: 14px; } .pair figcaption b { margin-right: 6px; } .pair figcaption a { margin-left: 8px; font-weight: 600; white-space: nowrap; }
 
+.nudge { display: flex; align-items: center; gap: 14px 26px; flex-wrap: wrap; margin-top: 26px; } .nudge p { font: 700 26px/1.2 Bricolage; }
+
 .packages { background: var(--tint); padding: 96px 0; }
 .pkgs { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 20px; margin-top: 40px; }
 .pkg { background: #fff; border-radius: 24px; padding: 28px 26px 26px; display: flex; flex-direction: column; }
-.pkg-top { background: linear-gradient(165deg, #c5e9fc, #c9f1cf); }
+.pkg-top { background: linear-gradient(165deg, #c5e9fc, #c9f1cf); box-shadow: 0 0 0 3px var(--navy); }
 .pkg em { font: 700 14px Figtree; background: var(--navy); color: #fff; border-radius: 8px; padding: 3px 9px; vertical-align: 4px; margin-left: 4px; white-space: nowrap; }
 .price { font-size: 52px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; margin-top: 8px; } .price small { font: 600 18px Figtree; letter-spacing: 0; }
 .pkg em.promo { background: #147f79; } .price s, .quick s { font: 600 .5em Figtree; letter-spacing: 0; opacity: .75; } .ends { font-weight: 700; color: #0c625d; }
-.banner { background: var(--navy); color: #fff; text-align: center; font-weight: 700; padding: 11px 20px; } .banner a { text-decoration: none; } .banner a:hover { text-decoration: underline; }
+.banner { background: var(--navy); color: #fff; text-align: center; font-weight: 700; padding: 11px 20px; } .banner a { text-decoration: none; } .banner b { display: inline-block; background: var(--book); color: var(--ink); border-radius: 9px; padding: 3px 12px; margin-left: 8px; }
 .time { font-weight: 600; } .for { margin: 14px 0 18px; }
 .pkg dl { font-size: 16px; line-height: 1.5; margin-bottom: 24px; } .pkg dt { font-weight: 700; border-top: 1px solid var(--line); padding-top: 12px; } .pkg dd { margin: 0 0 12px; }
 .pkg .btn { margin-top: auto; } .after-pkgs { margin-top: 28px; }
@@ -77,7 +83,8 @@ section[id], #questions { scroll-margin-top: 24px; }
 
 .reviews { display: grid; grid-template-columns: 5fr 7fr; gap: 28px 64px; align-items: end; padding-bottom: 104px; }
 .score strong { font-size: 120px; font-weight: 800; line-height: .9; letter-spacing: -.05em; display: block; } .score span { font-weight: 600; font-size: 19px; }
-blockquote p { font: 700 clamp(26px, 2.9vw, 40px)/1.2 Bricolage; letter-spacing: -.02em; text-wrap: balance; } cite { font-style: normal; font-weight: 600; display: block; margin-top: 12px; }
+blockquote p { font: 700 clamp(26px, 2.9vw, 40px)/1.2 Bricolage; letter-spacing: -.02em; text-wrap: balance; } blockquote .btn { margin-top: 24px; } .calm { list-style: none; padding: 0; margin-top: 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; font-weight: 600; font-size: 16px; } .calm li::before { content: "✓ "; color: #147f79; font-weight: 800; }
+cite { font-style: normal; font-weight: 600; display: block; margin-top: 12px; }
 .cars { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 20px; } .cars img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 18px; }
 
 .extras { background: var(--tint); padding: 88px 0; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 80px; }
@@ -87,7 +94,7 @@ summary { cursor: pointer; font-weight: 700; font-size: 19px; padding: 16px 34px
 summary::after { content: "+"; position: absolute; right: 6px; top: 10px; font: 500 28px/1.3 Figtree; } details[open] summary::after { content: "–"; }
 details p { padding: 0 34px 18px 0; } .addons { list-style: none; padding: 0 0 14px; } .addons li { display: flex; justify-content: space-between; gap: 16px; padding: 7px 6px 7px 0; }
 
-.last { background: var(--sky); text-align: center; padding: 96px 24px; } .last .actions { justify-content: center; margin-top: 30px; }
+.last { background: var(--sky); text-align: center; padding: 96px 24px; } .last .next { font-size: 19px; margin-top: 16px; } .last .actions { justify-content: center; margin-top: 24px; }
 footer { padding: 44px var(--edge); } .foot { display: flex; justify-content: space-between; gap: 32px; align-items: center; font-size: 16px; line-height: 1.8; } .foot .logo { width: 200px; }
 .bar { display: none; }
 
@@ -129,6 +136,7 @@ label.f { font-weight: 700; font-size: 17px; } .f input, .f select, .f textarea 
   .quick { margin-top: 20px; grid-template-columns: 1fr 1fr; padding: 8px; } .quick a { padding: 12px 14px; } .quick strong { font-size: 32px; } .quick b { font-size: 18px; } .quick span { font-size: 14px; display: block; }
   .results { padding: 64px 0 56px; } .pairs { padding-top: 24px; gap: 14px; } .pair-photos { border-radius: 18px; } .pair figcaption { font-size: 16px; }
   .packages, .vip, .extras, .last { padding-block: 64px; } .pkgs, .vip-plans, .split, .reviews { grid-template-columns: 1fr; } .pkgs { gap: 14px; margin-top: 26px; } .pkg { padding: 22px 20px 20px; }
+  .card .submit { font-size: 18px; padding: 0 10px; } .nudge .btn, blockquote .btn { width: 100%; }
   .split { gap: 32px; padding-block: 64px; } .split-photo img { height: 320px; border-radius: 22px; } .split .btn { width: 100%; }
   .reviews { padding-bottom: 64px; } .score strong { font-size: 88px; } .cars { gap: 8px; } .cars img { border-radius: 12px; }
   .last .actions { flex-direction: column; } .foot { display: grid; gap: 18px; justify-items: start; }

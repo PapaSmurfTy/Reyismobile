@@ -1,7 +1,7 @@
 import { acceptInvite, getUser, handleAuthCallback, login, logout, recoverPassword, requestPasswordRecovery } from "@netlify/identity";
 import { addonPrice, escapeHtml as esc, isCurrent, onSale, shortDate, timeLabel, type Addon, type Banner, type Catalog, type Package } from "../lib/catalog.ts";
 import { parseAddon, parseBanner, parsePackage } from "../lib/catalog-input.ts";
-import { addDays, addMinutes, CLOSE, OPEN, riversideNow } from "../lib/schedule.ts";
+import { addDays, addMinutes, clock, CLOSE, OPEN, riversideNow, shortDay as dayName } from "../lib/schedule.ts";
 import { keepSample, sampleData } from "./admin-sample.ts";
 
 export type Booking = {
@@ -29,8 +29,6 @@ let blockingDay = "";
 /** The open editor, such as "packages/simple" or "addons/new". */
 let editing = "";
 
-const clock = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? "AM" : "PM"}`;
-const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const phoneText = (p: string) => `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}`;
 const when = (b: Booking) => `${dayName(b.starts_at.slice(0, 10))} at ${clock(b.starts_at.slice(11))}`;
 const addonNames = (b: Booking) => b.addon_names.join(", ");

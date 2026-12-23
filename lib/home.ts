@@ -1,4 +1,8 @@
+import { clock, shortDay } from "./schedule.ts";
 import { addonPrice, escapeHtml as esc, isCurrent, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
+
+/** Facts read live from the calendar and settings. nextOpen is a "YYYY-MM-DDTHH:MM" start time. */
+export type Live = { nextOpen: string | null; depositsOn: boolean };
 
 const badges = (p: Package) =>
   `${p.best_seller ? " <em>Best seller</em>" : ""}${p.promo ? ` <em class="promo">${esc(p.promo)}</em>` : ""}`;
@@ -6,7 +10,7 @@ const priceHtml = (p: Package, today: string) => (onSale(p, today) ? `$${p.sale_
 const shortName = (p: Package) => p.name.replace(/ Detail$/, "");
 
 export function bannerHtml(banner: Banner, today: string): string {
-  return banner.text && isCurrent(banner.ends, today) ? `<p class="banner"><a href="/book/">${esc(banner.text)}</a></p>` : "";
+  return banner.text && isCurrent(banner.ends, today) ? `<p class="banner"><a href="/book/"><span>${esc(banner.text)}</span> <b>Book it</b></a></p>` : "";
 }
 
 export function quickHtml(c: Catalog, today: string): string {
@@ -25,11 +29,11 @@ export function packagesHtml(c: Catalog, today: string): string {
       <article class="pkg${featured ? " pkg-top" : ""}">
         <h3>${esc(shortName(p))}${badges(p)}</h3>
         <p class="price">${priceHtml(p, today)}</p>
-        ${onSale(p, today) && p.sale_ends ? `<p class="ends">Special through ${shortDate(p.sale_ends)}</p>` : ""}
+        ${onSale(p, today) ? `<p class="ends">Save $${p.price - p.sale_price!}${p.sale_ends ? ` through ${shortDate(p.sale_ends)}` : ""}</p>` : ""}
         <p class="time">${timeLabel(p)}</p>
         <p class="for">${esc(p.best_for)}</p>
         <dl>${rows.map(([label, text]) => `<dt>${label}</dt><dd>${esc(text)}</dd>`).join("")}</dl>
-        <a class="btn ${featured ? "btn-main" : "btn-soft"}" href="/book/?package=${p.id}" data-price="${priceNow(p, today)}">Book ${esc(shortName(p))}</a>
+        <a class="btn btn-book" href="/book/?package=${p.id}" data-price="${priceNow(p, today)}">Book ${esc(shortName(p))}</a>
       </article>`;
   }).join("");
 }
@@ -40,7 +44,13 @@ export function addonsHtml(c: Catalog): string {
         ${list.map((a) => `<li><span>${esc(a.name)}</span><b>${addonPrice(a)}</b></li>`).join("")}</ul></details>`;
 }
 
-export const renderHome = (c: Catalog, banner: Banner, today: string) => `<!doctype html>
+export function nextOpenHtml({ nextOpen }: Live): string {
+  return nextOpen ? `<p class="next">Next opening: <b>${shortDay(nextOpen.slice(0, 10))} at ${clock(nextOpen.slice(11))}</b></p>` : "";
+}
+
+const timesAnswer = (c: Catalog) => visible(c.packages).map((p) => `${esc(p.name)}: ${timeLabel(p)}.`).join("<br>");
+
+export const renderHome = (c: Catalog, banner: Banner, today: string, live: Live) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -62,7 +72,7 @@ ${bannerHtml(banner, today)}
   <nav id="menu" aria-label="Main">
     <a href="#packages">Packages</a><a href="#results">Results</a><a href="#vip">VIP</a><a href="#reviews">Reviews</a><a href="#questions">Questions</a>
   </nav>
-  <a class="btn btn-main nav-book" href="/book/">Book Now</a>
+  <a class="btn btn-book nav-book" href="/book/">Book Now</a>
   <button class="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i></i></button>
 </header>
 <main id="main">
@@ -70,8 +80,9 @@ ${bannerHtml(banner, today)}
   <div class="hero-text">
     <h1>Your car, detailed in your driveway.</h1>
     <p>Rey comes to your home or office in Riverside, Corona, Moreno Valley and nearby. Pick a package, pick a time, and stay put.</p>
-    <div class="actions"><a class="btn btn-main" href="/book/">Book a detail</a><a class="btn btn-white" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text Rey</a></div>
-    <ul class="facts"><li>★ 4.5 on Yelp</li><li>Fully insured</li><li>7 days, 8 AM–7 PM</li></ul>
+    <div class="actions"><a class="btn btn-book" href="/book/">Book my detail</a><a class="btn btn-white" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text Rey</a></div>
+    ${nextOpenHtml(live)}
+    <ul class="facts"><li>★ 4.5 on Yelp, 21 reviews</li><li>Fully insured</li><li>7 days, 8 AM–7 PM</li></ul>
   </div>
   <div class="hero-photo"><img src="/img/vette.webp" width="724" height="1010" fetchpriority="high" alt="Red Corvette C8 detailed by Rey, parked in a driveway"></div>
 </section>
@@ -117,6 +128,7 @@ ${quickHtml(c, today)}
         <figcaption><b>Chevy Malibu</b> Back seat and floor <a href="https://www.instagram.com/reel/DSf1b5NEiAX/" target="_blank" rel="noopener">Watch the video</a></figcaption>
       </figure>
   </div>
+  <div class="wrap nudge"><p>Your car could be next.</p><a class="btn btn-book" href="/book/">See open times</a></div>
 </section>
 
 <section id="packages" class="packages">
@@ -150,13 +162,13 @@ ${quickHtml(c, today)}
       <li><b>Get a text.</b> Rey confirms your time and answers any questions.</li>
       <li><b>Hand over the keys.</b> Rey brings the water, power and products, and works right where you're parked.</li>
     </ol>
-    <a class="btn btn-main" href="/book/">See open times</a>
+    <a class="btn btn-book" href="/book/">See open times</a>
   </div>
 </section>
 
 <section id="reviews" class="wrap reviews">
   <div class="score"><strong>4.5</strong><span>out of 5 on Yelp, from 21 reviews</span></div>
-  <blockquote><p>“Rey went above and beyond getting my car cleaned.”</p><cite>Robert Q., on Yelp</cite></blockquote>
+  <blockquote><p>“Rey went above and beyond getting my car cleaned.”</p><cite>Robert Q., on Yelp</cite><a class="btn btn-book" href="/book/">Book my detail</a></blockquote>
   <div class="cars">
     <img src="/img/g-porsche.webp" loading="lazy" width="710" height="680" alt="White Porsche 911 with gold wheels, detailed by Rey">
     <img src="/img/g-harley.webp" loading="lazy" width="710" height="680" alt="Grey Harley-Davidson with polished chrome, detailed by Rey">
@@ -178,10 +190,10 @@ ${quickHtml(c, today)}
     <div id="questions">
       <h2>Questions</h2>
       <details><summary>Do you really come to me?</summary><p>Yes. Rey works at homes, apartments, offices and job sites, and brings the water and power.</p></details>
-      <details><summary>How long does it take?</summary><p>A Simple Detail takes 1 to 1.5 hours, Essentials 1.5 to 2, Deep Clean 3 to 4, and Signature 4 to 5.</p></details>
+      <details><summary>How long does it take?</summary><p>${timesAnswer(c)}</p></details>
       <details><summary>Can the price change?</summary><p>It can. Size, condition, pet hair and stains all affect the work. If your car needs more, Rey tells you the price before starting.</p></details>
-      <details><summary>How do I pay?</summary><p>Cash, Zelle, Venmo, Cash App or card, after the job is done.</p></details>
-      <details><summary>Can you get out pet hair, stains and smells?</summary><p>Yes, that's a specialty. For heavy pet hair or stains, book the Deep Clean or Signature.</p></details>
+      <details><summary>How do I pay?</summary><p>Cash, Zelle, Venmo, Cash App or card, after the job is done.${live.depositsOn ? " A deposit holds your time when you book, and it goes toward the total." : ""}</p></details>
+      <details><summary>Can you get out pet hair, stains and smells?</summary><p>Yes, that's a specialty. Tell Rey about it when you book, and look for a package with steam and shampoo.</p></details>
       <details><summary>How soon can I get in?</summary><p>Often the same week. The booking page shows every open time.</p></details>
     </div>
   </div>
@@ -189,7 +201,8 @@ ${quickHtml(c, today)}
 
 <section class="last">
   <h2>Ready for a clean car?</h2>
-  <div class="actions"><a class="btn btn-main" href="/book/">Book a detail</a><a class="btn btn-white" href="tel:+17143415326">Call (714) 341-5326</a></div>
+  ${nextOpenHtml(live)}
+  <div class="actions"><a class="btn btn-book" href="/book/">Book my detail</a><a class="btn btn-white" href="tel:+17143415326">Call (714) 341-5326</a></div>
 </section>
 </main>
 <footer>
@@ -200,7 +213,7 @@ ${quickHtml(c, today)}
     <p>© 2026 ReyisMobile<br><a href="/privacy/">Privacy</a></p>
   </div>
 </footer>
-<div class="bar"><a class="btn btn-main" href="/book/">Book</a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
+<div class="bar"><a class="btn btn-book" href="/book/">Book</a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
 <script>
 const button = document.querySelector(".menu-btn"), menu = document.getElementById("menu");
 const show = (open) => { button.setAttribute("aria-expanded", open); menu.classList.toggle("open", open); };

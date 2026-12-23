@@ -1,5 +1,5 @@
 import { addonPrice, CITIES, escapeHtml as esc, priceNow, timeLabel, totalMinutes, type Catalog, type Package } from "../lib/catalog.ts";
-import { CLOSE, OPEN, riversideNow, type Day } from "../lib/schedule.ts";
+import { clock, CLOSE, OPEN, riversideNow, shortDay, type Day } from "../lib/schedule.ts";
 
 type Availability = { depositCents: number; days: Day[] };
 const TEXT_REY = "sms:+17143415326";
@@ -15,7 +15,6 @@ let catalog: Catalog;
 
 const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
-const clock = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? "AM" : "PM"}`;
 const longDay = (d: string) =>
   new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
 
@@ -25,7 +24,7 @@ const choice = (type: string, name: string, value: string, checked: boolean, inn
 function layout() {
   root.innerHTML = `
     <h1>Book a detail</h1>
-    <p>Rey comes to you, 7 days a week.</p>
+    <p>Rey comes to you, 7 days a week. No account needed.</p>
     ${params.has("canceled") ? '<p class="err" role="status">Your deposit wasn’t paid, so nothing is booked yet. Pick a time to try again.</p>' : ""}
     <form novalidate>
       <fieldset class="card"><legend><h2>1. Your package</h2></legend>
@@ -49,7 +48,8 @@ function layout() {
       </fieldset>
       <div class="card"><div id="summary"></div>
         <div id="error" role="alert"></div>
-        <button class="btn btn-main submit">Request this time</button>
+        <button class="btn btn-book submit">Book my detail</button>
+        <ul class="calm"><li>Rey texts you to confirm</li><li>You know the price before Rey starts</li></ul>
         <p class="fine">By booking, you agree Rey can text you about this appointment. <a href="/privacy/">Privacy</a></p>
       </div>
     </form>`;
@@ -97,7 +97,7 @@ function drawWhen() {
         return `<button type="button" data-date="${date}" aria-label="${longDay(date)}" aria-pressed="${date === state.date}"
           ${i ? "" : `style="grid-column-start:${first.getUTCDay() + 1}"`} ${free(days.find((d) => d.date === date)) ? "" : "disabled"}>${i + 1}</button>`;
       }).join("")}</div>
-    ${chosen ? `<p style="margin-top:20px;font-weight:700">${longDay(chosen.date)}</p><div class="times">${chosen.times.map((t) =>
+    ${chosen ? `<p style="margin-top:20px;font-weight:700">${longDay(chosen.date)}${chosen.times.length < 3 ? `, only ${chosen.times.length} ${chosen.times.length === 1 ? "time" : "times"} left` : ""}</p><div class="times">${chosen.times.map((t) =>
       `<button type="button" data-time="${t}" aria-pressed="${t === state.time}">${clock(t)}</button>`).join("")}</div>` : ""}`;
   $("#when").onclick = (event) => {
     const { month, date, time } = (event.target as HTMLElement).closest("button")?.dataset ?? {};
@@ -121,7 +121,8 @@ function drawSummary() {
     ${row(extras.some((a) => a.price_max) ? "Starts at" : "Total", `$${total}`, "total")}
     ${deposit ? row("Deposit due now", dollars(deposit)) + `<p class="fine">Your deposit goes toward the total. You pay the rest after the job.</p>`
       : `<p class="fine">You pay after the job. The price can change with size, condition, pet hair and stains, and Rey tells you before starting.</p>`}`;
-  $(".submit").textContent = deposit ? `Pay ${dollars(deposit)} deposit` : "Request this time";
+  const at = state.time ? `${shortDay(state.date)} at ${clock(state.time)}` : "";
+  $(".submit").textContent = deposit ? `Hold ${at || "my time"} for ${dollars(deposit)}` : `Book ${at || "my detail"}`;
 }
 
 const showError = (message: string) => { $("#error").innerHTML = message ? '<p class="err"></p>' : ""; if (message) $("#error p").textContent = message; };
@@ -144,7 +145,8 @@ async function loadTimes() {
     showError(`${clock(state.time)} doesn’t fit anymore. Pick another time.`);
     state.time = "";
   }
-  if (!times.length) state.date = "";
+  // Starting on the soonest open day saves everyone a step.
+  if (!times.length) state.date = state.data!.days.find((d) => d.times.length)?.date ?? "";
   drawWhen();
   drawSummary();
 }
