@@ -1,13 +1,13 @@
 import { clock, shortDay } from "./schedule.ts";
+import type { Charge, Plan } from "./plans.ts";
 import { arrowsHtml, reviewsHtml, REVIEWS } from "./reviews.ts";
-import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, offered, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
+import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, offered, onSale, priceHtml, priceNow, savingText, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
 
 /** Facts read live from the calendar and settings. nextOpen is a "YYYY-MM-DDTHH:MM" start time. */
-export type Live = { nextOpen: string | null; depositsOn: boolean };
+export type Live = { nextOpen: string | null; charge: Charge; plans: Plan[]; joinOnline: boolean };
 
 const badges = (p: Package) =>
   `${p.best_seller ? " <em>Best seller</em>" : ""}${p.promo ? ` <em class="promo">${esc(p.promo)}</em>` : ""}`;
-const priceHtml = (p: Package, today: string) => (onSale(p, today) ? `$${p.sale_price} <s>$${p.price}</s>` : `$${p.price}`);
 const shortName = (p: Package) => p.name.replace(/ Detail$/, "");
 
 export function bannerHtml(banner: Banner, today: string): string {
@@ -32,7 +32,7 @@ function cardsHtml(packages: Package[], today: string): string {
       <article class="pkg${featured ? " pkg-top" : ""}">
         <h3>${esc(shortName(p))}${badges(p)}</h3>
         <p class="price">${priceHtml(p, today)}</p>
-        ${onSale(p, today) ? `<p class="ends">Save $${p.price - p.sale_price!}${p.sale_ends ? ` through ${shortDate(p.sale_ends)}` : ""}</p>` : ""}
+        ${onSale(p, today) ? `<p class="ends">${savingText(p, today)}</p>` : ""}
         <p class="time">${timeLabel(p)}</p>
         <p class="for">${esc(p.best_for)}</p>
         <dl>${rows.map(([label, text]) => `<dt>${label}</dt><dd>${esc(text)}</dd>`).join("")}</dl>
@@ -58,6 +58,35 @@ export function addonsHtml(c: Catalog): string {
 
 export function nextOpenHtml({ nextOpen }: Live): string {
   return nextOpen ? `<p class="next">Next opening: <b>${shortDay(nextOpen.slice(0, 10))} at ${clock(nextOpen.slice(11))}</b></p>` : "";
+}
+
+const PAY_ANSWER: Record<Charge, string> = {
+  nothing: "Cash, Zelle, Venmo, Cash App or card, after the job is done.",
+  deposit: "A deposit holds your time when you book, and it goes toward the total. Pay the rest after the job with cash, Zelle, Venmo, Cash App or card.",
+  full: "You pay by card when you book. If your car needs more than the package covers, Rey tells you the difference before starting.",
+};
+
+/** With a payment account connected, people join and save a card online. Without one, the buttons text Rey. */
+export function vipHtml({ plans, joinOnline }: Live): string {
+  const shown = plans.filter((p) => !p.hidden);
+  if (!shown.length) return "";
+  const days = [...new Set(shown.map((p) => p.free_days))];
+  const free = Math.min(...days) > 0;
+  const billing = !free ? "It renews every month until you cancel, and you can cancel online any time."
+    : `Your card is saved when you join, and the first charge comes ${days.length === 1 ? `${days[0]} days` : "a little"} later. Cancel online any time.`;
+  return `<section id="vip" class="vip">
+  <div class="wrap vip-grid">
+    <div class="vip-text">
+      <h2>Keep it clean all year.${free ? "<br>The first one’s free." : ""}</h2>
+      <p>VIP members get a detail every two weeks and get booked first. ${billing}</p>
+    </div>
+    <div class="vip-plans">${shown.map((p) => `
+      <article><h3>${esc(p.name)}</h3><p class="price">$${p.price}<small> a month</small></p><p>${esc(p.about)}</p>${joinOnline
+        ? `<a class="btn btn-book" href="/join/?plan=${encodeURIComponent(p.id)}">Join ${esc(p.name)}</a>`
+        : `<a class="btn btn-book" href="sms:+17143415326?&amp;body=${encodeURIComponent(`Hi Rey, I want to join ${p.name} at $${p.price} a month.`)}">Text to join ${esc(p.name)}</a>`}</article>`).join("")}
+    </div>
+  </div>
+</section>`;
 }
 
 const timesAnswer = (c: Catalog) => CATEGORIES.map((g) => {
@@ -158,18 +187,7 @@ ${reviewsHtml(REVIEWS)}
   </div>
 </section>
 
-<section id="vip" class="vip">
-  <div class="wrap vip-grid">
-    <div class="vip-text">
-      <h2>Keep it clean all year.<br>The first one’s free.</h2>
-      <p>VIP members get a detail every two weeks and get booked first. Your card is saved when you join, and you aren’t charged until the second visit.</p>
-    </div>
-    <div class="vip-plans">
-      <article><h3>VIP Clean</h3><p class="price">$149<small> a month</small></p><p>A Simple Detail every 2 weeks, plus priority booking.</p><a class="btn btn-book" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Clean%20at%20%24149%20a%20month.">Text to join VIP Clean</a></article>
-      <article><h3>VIP Protect</h3><p class="price">$249<small> a month</small></p><p>An Essentials Detail every 2 weeks, 15% off add-ons, and first pick of times.</p><a class="btn btn-book" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Protect%20at%20%24249%20a%20month.">Text to join VIP Protect</a></article>
-    </div>
-  </div>
-</section>
+${vipHtml(live)}
 
 <section class="wrap split">
   <div class="split-photo"><video id="wash" muted loop playsinline preload="none" poster="/img/wash-still.webp" width="540" height="524" data-animated="/video/wash.webp" aria-label="Foaming, rinsing and finishing a white Corvette in a driveway"><source src="/video/wash.mp4" type="video/mp4"></video></div>
@@ -177,7 +195,7 @@ ${reviewsHtml(REVIEWS)}
     <h2>You don’t have to go anywhere.</h2>
     <ol class="steps">
       <li><b>Book online.</b> Choose a package, then any open day and time.</li>
-      <li><b>Get a text.</b> Rey confirms your time and answers any questions.</li>
+      <li><b>You’re booked.</b> The time is yours right away, with no waiting to hear back.</li>
       <li><b>Hand over the keys.</b> Rey brings the water, power and products, and works right where you’re parked.</li>
     </ol>
     <a class="btn btn-book" href="/book/">See open times</a>
@@ -208,7 +226,7 @@ ${reviewsHtml(REVIEWS)}
       <details><summary>Do you really come to me?</summary><p>Yes. Rey works at homes, apartments, offices and job sites, and brings the water and power.</p></details>
       <details><summary>How long does it take?</summary><p>${timesAnswer(c)}</p></details>
       <details><summary>Can the price change?</summary><p>It can. Size, condition, pet hair and stains all affect the work. If your car needs more, Rey tells you the price before starting.</p></details>
-      <details><summary>How do I pay?</summary><p>Cash, Zelle, Venmo, Cash App or card, after the job is done.${live.depositsOn ? " A deposit holds your time when you book, and it goes toward the total." : ""}</p></details>
+      <details><summary>How do I pay?</summary><p>${PAY_ANSWER[live.charge]}</p></details>
       <details><summary>Can you get out pet hair, stains and smells?</summary><p>Yes, that’s a specialty. Tell Rey about it when you book, and look for a package with steam and shampoo.</p></details>
       <details><summary>How soon can I get in?</summary><p>Often the same week. The booking page shows every open time.</p></details>
     </div>

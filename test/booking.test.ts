@@ -4,6 +4,7 @@ import { NetlifyDB } from "@netlify/database-dev";
 import { parseBooking, usPhone } from "../lib/booking-input.ts";
 import { parseAddon, parsePackage } from "../lib/catalog-input.ts";
 import { offered, STARTING_CATALOG, timeLabel, totalMinutes } from "../lib/catalog.ts";
+import { STARTING_PLANS } from "../lib/plans.ts";
 import { renderHome } from "../lib/home.ts";
 import { nextOpening, openTimes, riversideNow } from "../lib/schedule.ts";
 import { REVIEWS, reviewsHtml } from "../lib/reviews.ts";
@@ -23,7 +24,7 @@ const parsed = (over = {}) => {
 };
 
 const insert = (over = {}, minutes = 240, deposit = 0) => store.insertBooking(parsed(over),
-  { packageName: "Deep Clean Detail", addonNames: ["Headlight restoration"], price: 448, jobMinutes: minutes, breakMinutes: 0, depositCents: deposit });
+  { packageName: "Deep Clean Detail", addonNames: ["Headlight restoration"], price: 448, jobMinutes: minutes, breakMinutes: 0, dueNowCents: deposit });
 
 before(async () => {
   process.env.NETLIFY_DB_URL = await db.start();
@@ -83,7 +84,7 @@ test("only one customer gets a time, even when two submit together", async () =>
   const busy = await store.getBusy(DAY);
   assert.equal(busy.length, 1);
   const [saved] = (await store.listBookings()) as any[];
-  assert.equal(saved.status, "new");
+  assert.equal(saved.status, "confirmed");
 });
 
 test("canceling frees the time and restoring can't double-book", async () => {
@@ -98,22 +99,32 @@ test("deposit holds become bookings when paid and free up when not", async () =>
   const paid = await insert({ date: "2027-01-07" }, 240, 2500);
   const visible = async (id: string) => ((await store.listBookings()) as any[]).find((b) => b.id === id);
   assert.equal(await visible(paid!), undefined);
-  await store.markDepositPaid(paid!, "cs_1", 2500);
-  await store.markDepositPaid(paid!, "cs_1", 2500);
-  assert.equal((await visible(paid!)).status, "new");
-  assert.equal((await visible(paid!)).deposit_paid, true);
+  const pay = (booking: string, paymentId: string) => store.applyChange("stripe", { type: "paid", paymentId, cents: 2500, tags: { kind: "booking", booking_id: booking }, subscriptionId: null });
+  await pay(paid!, "pi_1");
+  await pay(paid!, "pi_1");
+  assert.equal((await visible(paid!)).status, "confirmed");
+  assert.equal((await visible(paid!)).paid_cents, 2500);
 
-  const unpaid = await insert({ date: "2027-01-08" }, 240, 2500);
-  await store.attachCheckout(unpaid!, "cs_2");
-  await db.exec("UPDATE bookings SET hold_expires_at = NOW() - INTERVAL '1 minute' WHERE status = 'pending_payment'");
-  await store.releaseExpiredHolds();
+  const expire = async () => {
+    await db.exec("UPDATE bookings SET hold_expires_at = NOW() - INTERVAL '1 minute' WHERE status = 'pending_payment'");
+    await store.releaseExpiredHolds();
+  };
+  const late = await insert({ date: "2027-01-08" }, 240, 2500);
+  const tooLate = await insert({ date: "2027-01-09" }, 240, 2500);
+  await expire();
   assert.equal((await store.getBusy("2027-01-08")).length, 0);
+  await insert({ date: "2027-01-09" });
+  await pay(late!, "pi_2");
+  await pay(tooLate!, "pi_3");
+  assert.equal((await visible(late!)).status, "confirmed");
+  assert.equal((await visible(tooLate!)).status, "expired");
 });
 
-test("settings start with deposits off at $25 and can change", async () => {
-  assert.deepEqual(await store.getSettings(), { deposits_on: false, deposit_cents: 2500, break_minutes: 0 });
-  await store.saveSettings({ deposits_on: true, deposit_cents: 4000, break_minutes: 15 });
-  assert.deepEqual(await store.getSettings(), { deposits_on: true, deposit_cents: 4000, break_minutes: 15 });
+test("settings start with nothing charged and a $25 deposit, and can change", async () => {
+  assert.deepEqual(await store.getSettings(), { charge: "nothing", payment_provider: null, deposit_cents: 2500, break_minutes: 0 });
+  await store.saveSettings({ charge: "deposit", payment_provider: "stripe", deposit_cents: 4000, break_minutes: 15 });
+  assert.deepEqual(await store.getSettings(), { charge: "deposit", payment_provider: "stripe", deposit_cents: 4000, break_minutes: 15 });
+  await store.saveSettings({ charge: "nothing", payment_provider: null, deposit_cents: 2500, break_minutes: 0 });
 });
 
 test("Rey's break moves the next open time and can't run into the next job", async () => {
@@ -191,7 +202,7 @@ test("bad package details are refused", () => {
 });
 
 test("the homepage follows saved packages, specials and end dates", () => {
-  const live = { nextOpen: `${DAY}T11:00`, depositsOn: false };
+  const live = { nextOpen: `${DAY}T11:00`, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true };
   const none = { text: "", ends: null };
   const html = renderHome(STARTING_CATALOG, none, DAY, live);
   for (const p of STARTING_CATALOG.packages) assert.match(html, new RegExp(`package=${p.id}"[^>]*data-price="${p.price}"`));
@@ -222,7 +233,7 @@ test("interior and exterior packages switch off as a group and keep their own or
   const c = await store.getCatalog();
   assert.equal(c.packages.length, before.packages.length);
   assert.ok(!offered(c).some((p) => p.category === "interior") && offered(c).some((p) => p.category === "exterior"));
-  const html = renderHome(c, { text: "", ends: null }, DAY, { nextOpen: null, depositsOn: false });
+  const html = renderHome(c, { text: "", ends: null }, DAY, { nextOpen: null, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true });
   assert.ok(!html.includes("package=interior-") && !html.includes("tab-interior") && html.includes("tab-exterior"));
 
   const inside = async () => (await store.getCatalog()).packages.filter((p) => p.category === "interior").map((p) => p.id);
@@ -231,6 +242,6 @@ test("interior and exterior packages switch off as a group and keep their own or
   await store.moveItem("packages", "interior-essentials", 1);
   assert.deepEqual(await inside(), ["interior-deep-clean", "interior-essentials", "interior-signature"]);
 
-  const onlyFull = renderHome({ ...c, sections: { interior: false, exterior: false } }, { text: "", ends: null }, DAY, { nextOpen: null, depositsOn: false });
+  const onlyFull = renderHome({ ...c, sections: { interior: false, exterior: false } }, { text: "", ends: null }, DAY, { nextOpen: null, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true });
   assert.ok(!onlyFull.includes('role="tablist"'));
 });

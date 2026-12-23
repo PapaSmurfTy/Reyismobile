@@ -1,14 +1,15 @@
-import type { Config } from "@netlify/functions";
-import Stripe from "stripe";
+import type { Config, Context } from "@netlify/functions";
+import { alertSafely } from "../../lib/booking-alerts.ts";
 import { parseBooking } from "../../lib/booking-input.ts";
 import { offered, priceNow, totalMinutes, visible } from "../../lib/catalog.ts";
 import { json, problem, readJson } from "../../lib/http.ts";
+import { dueNow } from "../../lib/plans.ts";
 import { addDays, DAYS_AHEAD, openTimes, riversideNow } from "../../lib/schedule.ts";
-import { attachCheckout, getBusy, getCatalog, getSettings, insertBooking, releaseExpiredHolds, releaseHold } from "../../lib/store.ts";
+import { activePayments, getBusy, getCatalog, getSettings, insertBooking, releaseExpiredHolds, releaseHold } from "../../lib/store.ts";
 
 const TAKEN = "That time was just taken. Pick another one.";
 
-export default async (req: Request) => {
+export default async (req: Request, context: Context) => {
   const body = await readJson(req);
   // Real customers never see or fill this field.
   if (body?.website) return json({ id: null });
@@ -28,34 +29,29 @@ export default async (req: Request) => {
   const tooFar = booking.date > addDays(now.slice(0, 10), DAYS_AHEAD);
   if (tooFar || !openTimes(booking.date, jobMinutes, settings.break_minutes, now, busy).includes(booking.time)) return problem(TAKEN, 409);
 
-  const stripeKey = Netlify.env.get("STRIPE_SECRET_KEY");
-  const deposit = settings.deposits_on && stripeKey ? Math.min(settings.deposit_cents, packagePrice * 100) : 0;
+  const price = addons.reduce((sum, a) => sum + a.price, packagePrice);
+  const active = settings.charge === "nothing" ? null : await activePayments(settings);
+  const due = active ? dueNow(settings.charge, settings.deposit_cents, price) : 0;
   const id = await insertBooking(booking, {
-    packageName: pkg.name, addonNames: addons.map((a) => a.name), price: addons.reduce((sum, a) => sum + a.price, packagePrice),
-    jobMinutes, breakMinutes: settings.break_minutes, depositCents: deposit,
+    packageName: pkg.name, addonNames: addons.map((a) => a.name), price, jobMinutes, breakMinutes: settings.break_minutes, dueNowCents: due,
   });
   if (!id) return problem(TAKEN, 409);
-  if (!deposit) return json({ id });
+  if (!active || !due) {
+    context.waitUntil(alertSafely());
+    return json({ id });
+  }
 
   const origin = new URL(req.url).origin;
   try {
-    const session = await new Stripe(stripeKey!).checkout.sessions.create({
-      mode: "payment",
-      line_items: [{
-        quantity: 1,
-        price_data: { currency: "usd", unit_amount: deposit, product_data: { name: `Deposit for ${pkg.name}` } },
-      }],
-      metadata: { booking_id: id },
-      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
-      success_url: `${origin}/book/?paid=1`,
-      cancel_url: `${origin}/book/?package=${encodeURIComponent(pkg.id)}&canceled=1`,
+    const checkoutUrl = await active.provider.checkout(active.connection, {
+      cents: due, title: settings.charge === "full" ? pkg.name : `Deposit for ${pkg.name}`, tags: { kind: "booking", booking_id: id }, expiresInMinutes: 31,
+      successUrl: `${origin}/book/?paid=1`, cancelUrl: `${origin}/book/?package=${encodeURIComponent(pkg.id)}&canceled=1`,
     });
-    await attachCheckout(id, session.id);
-    return json({ id, checkoutUrl: session.url });
+    return json({ id, checkoutUrl });
   } catch (error) {
-    console.error("Stripe checkout failed", error);
+    console.error("Checkout failed", (error as Error).message);
     await releaseHold(id);
-    return problem("The deposit page didn't open. Try again, or text Rey to book.", 502);
+    return problem("The payment page didn’t open. Try again, or text Rey to book.", 502);
   }
 };
 

@@ -1,8 +1,10 @@
-import { addonPrice, CATEGORIES, CITIES, escapeHtml as esc, priceNow, timeLabel, totalMinutes, type Catalog, type Package } from "../lib/catalog.ts";
+import { addonPrice, CATEGORIES, CITIES, escapeHtml as esc, isCurrent, priceHtml, priceNow, savingText, timeLabel, totalMinutes, type Banner, type Catalog, type Package } from "../lib/catalog.ts";
 import { parseBooking } from "../lib/booking-input.ts";
+import { clearFieldError, contactFields, showFieldError } from "./contact-form.ts";
+import type { Charge } from "../lib/plans.ts";
 import { clock, CLOSE, OPEN, riversideNow, shortDay, type Day } from "../lib/schedule.ts";
 
-type Availability = { depositCents: number; days: Day[] };
+type Availability = { charge: Charge; dueNowCents: number; days: Day[] };
 const TEXT_REY = "sms:+17143415326";
 const root = document.getElementById("booking")!;
 const params = new URLSearchParams(location.search);
@@ -12,7 +14,7 @@ const state = {
 };
 
 const today = riversideNow().slice(0, 10);
-let catalog: Catalog;
+let catalog: Catalog & { banner?: Banner };
 
 const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
@@ -23,10 +25,12 @@ const choice = (type: string, name: string, value: string, checked: boolean, inn
   `<label class="choice"><input type="${type}" name="${name}" value="${value}" ${checked ? "checked" : ""}><span>${inner}</span></label>`;
 
 function layout() {
+  const { banner } = catalog;
   root.innerHTML = `
     <h1>Book a detail</h1>
+    ${banner?.text && isCurrent(banner.ends, today) ? `<p class="special">${esc(banner.text)}</p>` : ""}
     <p>Rey comes to you, 7 days a week. No account needed.</p>
-    ${params.has("canceled") ? '<p class="err" role="status">Your deposit wasn’t paid, so nothing is booked yet. Pick a time to try again.</p>' : ""}
+    ${params.has("canceled") ? '<p class="err" role="status">The payment didn’t go through, so nothing is booked yet. Pick a time to try again.</p>' : ""}
     <form novalidate>
       <fieldset class="card"><legend><h2>1. Your package</h2></legend>
         <div id="packages"></div>
@@ -37,11 +41,7 @@ function layout() {
       <fieldset class="card"><legend><h2>2. Day and time</h2></legend><div id="when"><p>Loading open times…</p></div></fieldset>
       <fieldset class="card"><legend><h2>3. You and your car</h2></legend>
         <div class="fields">
-          <label class="f">Name<input name="name" autocomplete="name"></label>
-          <label class="f">Cell phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel"></label>
-          <label class="f">Street address<input name="address" autocomplete="street-address"></label>
-          <label class="f">City<select name="city">${CITIES.map((c) => `<option>${c}</option>`).join("")}</select></label>
-          <label class="f wide">Car (year, make and model)<input name="vehicle" placeholder="2021 Toyota Camry"></label>
+          ${contactFields(CITIES)}
           <label class="f wide">Anything Rey should know? (optional)<textarea name="notes" maxlength="500" placeholder="Pet hair, stains, gate code"></textarea></label>
         </div>
         <label class="trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
@@ -49,7 +49,7 @@ function layout() {
       <div class="card"><div id="summary"></div>
         <div id="error" role="alert"></div>
         <button class="btn btn-book submit">Book my detail</button>
-        <ul class="calm"><li>Rey texts you to confirm</li><li>You know the price before Rey starts</li></ul>
+        <ul class="calm"><li>Your time is booked right away</li><li>You know the price before Rey starts</li></ul>
         <p class="fine">By booking, you agree Rey can text you about this appointment. <a href="/privacy/">Privacy</a></p>
       </div>
     </form>`;
@@ -67,7 +67,7 @@ function drawPackages() {
     ${groups.length > 1 ? `<div class="pkg-tabs" role="group" aria-label="Kinds of packages">${groups.map((g) =>
       `<button type="button" data-category="${g.id}" aria-pressed="${g.id === state.pkg.category}">${g.name}</button>`).join("")}</div>` : ""}
     ${inCategory(state.pkg.category).map((p) => choice("radio", "package", p.id, p === state.pkg,
-      `<span><b>${esc(p.name)}</b><small>${p.best_for ? `${esc(p.best_for)}<br>` : ""}${timeLabel(p)}</small></span><strong>$${priceNow(p, today)}</strong>`)).join("")}`;
+      `<span><b>${esc(p.name)}${p.promo ? `<em>${esc(p.promo)}</em>` : ""}</b>${savingText(p, today) ? `<small class="save">${savingText(p, today)}</small>` : ""}<small>${p.best_for ? `${esc(p.best_for)}<br>` : ""}${timeLabel(p)}</small></span><strong>${priceHtml(p, today)}</strong>`)).join("")}`;
   $("#packages").onclick = (event) => {
     const category = (event.target as HTMLElement).closest("button")?.dataset.category;
     if (!category || category === state.pkg.category) return;
@@ -141,40 +141,22 @@ function drawWhen() {
 function drawSummary() {
   const extras = picked();
   const total = extras.reduce((sum, a) => sum + a.price, priceNow(state.pkg, today));
-  const deposit = state.data?.depositCents ?? 0;
+  const due = state.data?.dueNowCents ?? 0;
+  const full = state.data?.charge === "full";
   const row = (a: string, b: string, cls = "") => `<div class="sum ${cls}"><span>${a}</span><span>${b}</span></div>`;
   $("#summary").innerHTML = `
-    ${row(esc(state.pkg.name), `$${priceNow(state.pkg, today)}`)}
+    ${row(esc(state.pkg.name), priceHtml(state.pkg, today))}
     ${extras.map((a) => row(esc(a.name), addonPrice(a))).join("")}
     ${extras.length ? row("Time set aside", timeLabel({ min_minutes: jobMinutes(), minutes: jobMinutes() })) : ""}
     ${state.time ? row("When", `${shortDay(state.date)} at ${clock(state.time)}`) : ""}
     ${row(extras.some((a) => a.price_max) ? "Starts at" : "Total", `$${total}`, "total")}
-    ${deposit ? row("Deposit due now", dollars(deposit)) + `<p class="fine">Your deposit goes toward the total. You pay the rest after the job.</p>`
+    ${savingText(state.pkg, today) ? `<p class="save">You save $${state.pkg.price - priceNow(state.pkg, today)} on this booking.</p>` : ""}
+    ${due ? (full ? "" : row("Deposit due now", dollars(due))) + `<p class="fine">${full
+      ? "You pay by card on the next page. If size, condition, pet hair or stains change the price, Rey tells you before starting."
+      : "Your deposit goes toward the total. You pay the rest after the job."}</p>`
       : `<p class="fine">You pay after the job. The price can change with size, condition, pet hair and stains, and Rey tells you before starting.</p>`}`;
   const at = state.time ? `${shortDay(state.date)} at ${clock(state.time)}` : "";
-  $(".submit").textContent = deposit ? `Hold ${at || "my time"} for ${dollars(deposit)}` : `Book ${at || "my detail"}`;
-}
-
-/** Puts the message on the field itself and takes the customer there. */
-function showFieldError(name: string, message: string) {
-  const input = $<HTMLInputElement>(`[name="${name}"]`);
-  const note = document.createElement("span");
-  note.className = "field-err";
-  note.id = `${name}-error`;
-  note.textContent = message;
-  input.after(note);
-  input.setAttribute("aria-invalid", "true");
-  input.setAttribute("aria-describedby", note.id);
-  input.focus({ preventScroll: true });
-  input.closest("label")!.scrollIntoView({ block: "center" });
-  input.addEventListener("input", () => clearFieldError(input), { once: true });
-}
-
-function clearFieldError(input: HTMLElement) {
-  if (!input.hasAttribute("aria-invalid")) return;
-  input.removeAttribute("aria-invalid");
-  input.removeAttribute("aria-describedby");
-  input.nextElementSibling?.remove();
+  $(".submit").textContent = !due ? `Book ${at || "my detail"}` : full ? `Pay ${dollars(due)} and book` : `Hold ${at || "my time"} for ${dollars(due)}`;
 }
 
 const showError = (message: string) => { $("#error").innerHTML = message ? '<p class="err"></p>' : ""; if (message) $("#error p").textContent = message; };
@@ -239,7 +221,7 @@ async function submit(event: Event) {
   const checked = parseBooking(booking);
   if (!checked.ok) {
     showError("");
-    return showFieldError(checked.field, checked.error);
+    return showFieldError($(`[name="${checked.field}"]`), checked.error);
   }
   const button = $<HTMLButtonElement>(".submit");
   button.disabled = true;
@@ -263,14 +245,21 @@ async function submit(event: Event) {
 }
 
 function showDone(when: string, name: string) {
-  const text = encodeURIComponent(`Hi Rey, it's ${name}. I just requested a ${state.pkg.name} on ${when}.`);
-  root.innerHTML = `<div class="card done"><h1>Request sent.</h1><p>Your ${esc(state.pkg.name)} is held for <b>${when}</b>. Rey will text you to confirm.</p>
+  const text = encodeURIComponent(`Hi Rey, it's ${name}. I just booked a ${state.pkg.name} for ${when}.`);
+  root.innerHTML = `<div class="card done"><h1>You’re booked.</h1><p>Your ${esc(state.pkg.name)} is set for <b>${when}</b>. Rey comes to you, so there’s nothing else to do.</p>
     <a class="btn btn-main" href="${TEXT_REY}?&body=${text}">Text Rey now</a></div>`;
   scrollTo(0, 0);
 }
 
-if (params.has("paid")) {
-  root.innerHTML = `<div class="card done"><h1>Deposit paid.</h1><p>Your time is held. Rey will text you to confirm.</p><a class="btn btn-main" href="${TEXT_REY}">Text Rey</a></div>`;
+const RETURNED: Record<string, [string, string]> = {
+  booked: ["You’re paid and booked.", "Your time is set, and Rey comes to you."],
+  done: ["You’re paid up.", "Thanks. Rey can see your payment."],
+  later: ["Not paid yet.", "Nothing was charged. Open Rey’s link again when you’re ready."],
+  missing: ["That payment link isn’t working.", "Nothing was charged. Text Rey for a new one."],
+};
+const returned = RETURNED[params.has("paid") ? "booked" : params.get("pay") ?? ""];
+if (returned) {
+  root.innerHTML = `<div class="card done"><h1>${returned[0]}</h1><p>${returned[1]}</p><a class="btn btn-main" href="${TEXT_REY}">Text Rey</a></div>`;
 } else {
   void start();
 }

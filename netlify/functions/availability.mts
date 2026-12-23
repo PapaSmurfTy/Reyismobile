@@ -1,6 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { offered, priceNow, totalMinutes, visible } from "../../lib/catalog.ts";
 import { json, problem } from "../../lib/http.ts";
+import { dueNow } from "../../lib/plans.ts";
 import { openDays, riversideNow } from "../../lib/schedule.ts";
 import { getBusy, getCatalog, getSettings, releaseExpiredHolds } from "../../lib/store.ts";
 
@@ -14,8 +15,11 @@ export default async (req: Request) => {
   await releaseExpiredHolds();
   const now = riversideNow();
   const [settings, busy] = await Promise.all([getSettings(), getBusy(now.slice(0, 10))]);
+  const charge = settings.payment_provider ? settings.charge : "nothing";
+  const total = addons.reduce((sum, a) => sum + a.price, priceNow(pkg, now.slice(0, 10)));
   return json({
-    depositCents: settings.deposits_on ? Math.min(settings.deposit_cents, priceNow(pkg, now.slice(0, 10)) * 100) : 0,
+    charge,
+    dueNowCents: dueNow(charge, settings.deposit_cents, total),
     days: openDays(totalMinutes(pkg, addons), settings.break_minutes, now, busy),
   });
 };

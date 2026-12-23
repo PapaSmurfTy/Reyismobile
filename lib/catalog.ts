@@ -87,6 +87,9 @@ export const visible = <T extends { hidden: boolean }>(list: T[]) => list.filter
 export const offered = (c: Catalog) => visible(c.packages).filter((p) => p.category === "full" || c.sections[p.category]);
 export const isCurrent = (ends: string | null, today: string) => !ends || ends >= today;
 export const onSale = (p: Package, today: string) => p.sale_price !== null && isCurrent(p.sale_ends, today);
+export const priceHtml = (p: Package, today: string) => (onSale(p, today) ? `$${p.sale_price} <s>$${p.price}</s>` : `$${p.price}`);
+export const savingText = (p: Package, today: string) =>
+  onSale(p, today) ? `Save $${p.price - p.sale_price!}${p.sale_ends ? ` through ${shortDate(p.sale_ends)}` : ""}` : "";
 export const priceNow = (p: Package, today: string) => (onSale(p, today) ? p.sale_price! : p.price);
 export const addonPrice = (a: Addon) => (a.price_max ? `$${a.price}–$${a.price_max}` : `$${a.price}`);
 

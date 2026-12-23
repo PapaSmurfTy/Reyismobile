@@ -3,7 +3,7 @@
 .wait { padding: 60px; text-align: center; }
 .head { background: var(--sky); padding: 14px max(20px, calc((100vw - 1080px) / 2)); display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .head .logo { width: 170px; } .head .out { margin-left: auto; background: none; border: 0; font: 600 16px Figtree; color: var(--ink); cursor: pointer; padding: 10px 0; text-decoration: underline; text-underline-offset: 3px; }
-.tabs { display: flex; gap: 6px; } .tabs button { border: 0; background: none; font: 700 17px Figtree; color: var(--ink); padding: 11px 16px; border-radius: 12px; cursor: pointer; } .tabs button[aria-current=page] { background: #fff; }
+.tabs { display: flex; gap: 6px; } .tabs button { min-width: 32px; border: 0; background: none; font: 700 17px Figtree; color: var(--ink); padding: 11px 16px; border-radius: 12px; cursor: pointer; } .tabs button[aria-current=page] { background: #fff; }
 .tabs i { font-style: normal; background: var(--navy); color: #fff; border-radius: 7px; padding: 1px 8px; margin-left: 6px; font-size: 14px; }
 .page { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; } .page > p { margin-top: 6px; }
 .demo { background: #fff6cf; padding: 10px 20px; text-align: center; font-weight: 600; font-size: 16px; }
@@ -32,10 +32,14 @@
 .arrow { width: 44px; height: 46px; border: 0; border-radius: 12px; background: none; font: 700 20px Figtree; color: var(--ink); cursor: pointer; } .arrow:hover:not(:disabled) { background: var(--soft); } .arrow:disabled { opacity: .3; cursor: default; }
 .add { margin-top: 12px; } .set .fields { margin: 16px 0; } .edit { max-width: none; margin-top: 8px; border: 3px solid var(--navy); } .edit textarea { min-height: 84px; } .edit h3, .edit p.fine { margin: 0; } .edit-end { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-top: 12px; }
 .page .pkg-tabs { margin: 20px 0 16px; } .hint { margin: 14px 0; } .show-set { margin-top: 0; max-width: none; padding: 18px 22px; } .show-set h2 { font-size: 20px; }
+.account { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; border: 2px solid var(--line); border-radius: 16px; padding: 16px 18px; margin-top: 14px; } .account.open { display: block; border-color: var(--navy); } .account h3 { font-size: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .account p { font-size: 16px; } .account ol { padding-left: 22px; margin: 10px 0 14px; display: grid; gap: 6px; font-size: 16px; } .account .tag, .job h3 .tag { margin: 0; } .account .item-do { align-items: center; gap: 12px; }
+.charge { margin: 14px 0; } .choice input:disabled + span { opacity: .5; cursor: default; }
+.paid { list-style: none; padding: 0; margin-top: 10px; } .paid li { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding: 10px 0; font-size: 16px; } .paid span b { display: block; }
 @media (max-width: 760px) {
+  .account { flex-wrap: wrap; } .account .item-do { width: 100%; }
   .page .pkg-tabs { gap: 0; padding: 4px; } .page .pkg-tabs button { padding: 13px 4px; font-size: 15px; }
   .item { flex-wrap: wrap; } .item-do { width: 100%; } .item-do .btn { flex: 1; } .set { padding: 20px 16px; }
-  .head { gap: 10px; padding: 12px 16px 8px; } .head .logo { width: 150px; } .tabs { order: 3; width: 100%; gap: 2px; } .tabs { gap: 0; } .tabs button { flex: auto; min-height: 46px; padding: 11px 2px; font-size: 14px; } .tabs i { margin-left: 3px; padding: 1px 6px; font-size: 13px; }
+  .head { gap: 10px; padding: 12px 16px 8px; } .head .logo { width: 150px; } .tabs { order: 3; width: 100%; gap: 2px; } .tabs { gap: 0; } .tabs button { flex: auto; min-height: 46px; padding: 11px 1px; font-size: clamp(12.5px, 3.5vw, 14px); } .tabs i { margin-left: 3px; padding: 1px 6px; font-size: 13px; }
   .page { padding: 20px 14px 60px; } .job { grid-template-columns: 1fr; padding: 18px 16px; } .job p > a { display: inline-block; padding: 8px 0; } .day { grid-template-columns: 1fr auto; gap: 0 12px; } .day > div { grid-column: 1 / -1; grid-row: 2; } .chat { grid-template-columns: 1fr; }
 }
-@media (max-width: 360px) { .head { padding-inline: 8px; } .tabs button { font-size: 13px; padding-inline: 1px; } .tabs i { padding: 1px 5px; margin-left: 2px; } .page { padding-inline: 10px; } .page .pkg-tabs button { font-size: 14px; padding-inline: 2px; } }
+@media (max-width: 360px) { .head { padding-inline: 8px; } .tabs button { font-size: 12px; padding-inline: 0; } .tabs i { padding: 1px 5px; margin-left: 2px; } .page { padding-inline: 10px; } .page .pkg-tabs button { font-size: 14px; padding-inline: 2px; } }

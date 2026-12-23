@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/admin.ts src/book.ts --bundle --minify --format=esm --target=es2020 --outdir=public/js",
+    "build": "esbuild src/admin.ts src/book.ts src/join.ts --bundle --minify --format=esm --target=es2020 --outdir=public/js",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts"
   },
