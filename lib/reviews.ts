@@ -19,9 +19,11 @@ export const arrowsHtml = (row: string, what: string) =>
 
 const curly = (s: string) => esc(s.replaceAll("'", "’"));
 
+export const reviewCard = (r: Review) => `
+    <li><p class="stars" role="img" aria-label="5 out of 5 stars">★★★★★</p><blockquote>${curly(r.text).replace(curly(r.key), (k) => `<strong>${k}</strong>`)}</blockquote><p class="who"><b>${curly(r.name)}</b> on Yelp, ${esc(r.date)}</p></li>`;
+
 export function reviewsHtml(reviews: Review[]): string {
-  const cards = reviews.map((r) => `
-    <li><p class="stars" role="img" aria-label="5 out of 5 stars">★★★★★</p><blockquote>${curly(r.text).replace(curly(r.key), (k) => `<strong>${k}</strong>`)}</blockquote><p class="who"><b>${curly(r.name)}</b> on Yelp, ${esc(r.date)}</p></li>`).join("");
+  const cards = reviews.map(reviewCard).join("");
   return `<section id="reviews" class="reviews">
   <div class="wrap reviews-top">
     <div class="score"><strong>4.5</strong><span>out of 5 on Yelp, from 21 reviews</span></div>

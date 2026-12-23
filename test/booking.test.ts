@@ -11,6 +11,7 @@ import { REVIEWS, reviewsHtml } from "../lib/reviews.ts";
 import * as store from "../lib/store.ts";
 
 const db = new NetlifyDB({ logger: () => {} });
+const SITE = "https://example.test";
 const NOW = "2027-01-04T07:00";
 const DAY = "2027-01-05";
 const customer = {
@@ -204,7 +205,7 @@ test("bad package details are refused", () => {
 test("the homepage follows saved packages, specials and end dates", () => {
   const live = { nextOpen: `${DAY}T11:00`, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true };
   const none = { text: "", ends: null };
-  const html = renderHome(STARTING_CATALOG, none, DAY, live);
+  const html = renderHome(STARTING_CATALOG, none, DAY, live, SITE);
   for (const p of STARTING_CATALOG.packages) assert.match(html, new RegExp(`package=${p.id}"[^>]*data-price="${p.price}"`));
   assert.ok(!html.includes('class="banner"'));
   assert.ok(html.includes("Next opening: <b>Tue, Jan 5 at 11:00 AM</b>"));
@@ -212,7 +213,7 @@ test("the homepage follows saved packages, specials and end dates", () => {
 
   const packages = STARTING_CATALOG.packages.map((p) =>
     p.id === "simple" ? { ...p, promo: "<b>Hot</b>", sale_price: 99, sale_ends: DAY } : p.id === "signature" ? { ...p, hidden: true } : p);
-  const edited = (today: string) => renderHome({ ...STARTING_CATALOG, packages }, { text: "New Year", ends: DAY }, today, live);
+  const edited = (today: string) => renderHome({ ...STARTING_CATALOG, packages }, { text: "New Year", ends: DAY }, today, live, SITE);
   assert.match(edited(DAY), /package=simple"[^>]*data-price="99"/);
   assert.ok(edited(DAY).includes('class="banner"') && !edited(DAY).includes("<b>Hot") && !edited(DAY).includes("package=signature"));
   assert.ok(edited(DAY).includes("Save $40 through Jan 5"));
@@ -233,7 +234,7 @@ test("interior and exterior packages switch off as a group and keep their own or
   const c = await store.getCatalog();
   assert.equal(c.packages.length, before.packages.length);
   assert.ok(!offered(c).some((p) => p.category === "interior") && offered(c).some((p) => p.category === "exterior"));
-  const html = renderHome(c, { text: "", ends: null }, DAY, { nextOpen: null, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true });
+  const html = renderHome(c, { text: "", ends: null }, DAY, { nextOpen: null, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true }, SITE);
   assert.ok(!html.includes("package=interior-") && !html.includes("tab-interior") && html.includes("tab-exterior"));
 
   const inside = async () => (await store.getCatalog()).packages.filter((p) => p.category === "interior").map((p) => p.id);
@@ -242,6 +243,6 @@ test("interior and exterior packages switch off as a group and keep their own or
   await store.moveItem("packages", "interior-essentials", 1);
   assert.deepEqual(await inside(), ["interior-deep-clean", "interior-essentials", "interior-signature"]);
 
-  const onlyFull = renderHome({ ...c, sections: { interior: false, exterior: false } }, { text: "", ends: null }, DAY, { nextOpen: null, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true });
+  const onlyFull = renderHome({ ...c, sections: { interior: false, exterior: false } }, { text: "", ends: null }, DAY, { nextOpen: null, charge: "nothing" as const, plans: STARTING_PLANS, joinOnline: true }, SITE);
   assert.ok(!onlyFull.includes('role="tablist"'));
 });

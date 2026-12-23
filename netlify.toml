@@ -6,7 +6,7 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# Keeps the site out of search results until launch. Delete this block to go live.
+# Keeps the site out of search results until launch. To go live, delete this block and set SITE_IS_PUBLIC in lib/site.ts to true.
 [[headers]]
   for = "/*"
   [headers.values]
@@ -23,3 +23,9 @@
   for = "/fonts/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# The old site had a ceramic coating page. Rey's paint protection is part of the exterior packages now.
+[[redirects]]
+  from = "/ceramic-coating-riverside"
+  to = "/mobile-car-wash-riverside"
+  status = 301

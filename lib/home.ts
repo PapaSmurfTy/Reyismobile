@@ -1,6 +1,9 @@
 import { clock, shortDay } from "./schedule.ts";
 import type { Charge, Plan } from "./plans.ts";
 import { arrowsHtml, reviewsHtml, REVIEWS } from "./reviews.ts";
+import { costAnswer, pageLinks } from "./pages.ts";
+import { ALL_PAIRS, pairHtml } from "./photos.ts";
+import { businessData, headHtml } from "./site.ts";
 import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, offered, onSale, priceHtml, priceNow, savingText, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
 
 /** Facts read live from the calendar and settings. nextOpen is a "YYYY-MM-DDTHH:MM" start time. */
@@ -24,7 +27,7 @@ export function quickHtml(c: Catalog, today: string): string {
     `<a href="/book/?package=${p.id}"><b>${esc(shortName(p))}</b><strong>${priceHtml(p, today)}</strong><span>${timeLabel(p)}</span>${p.best_seller ? " <em>Best seller</em>" : ""}</a>`).join("")}</div>`;
 }
 
-function cardsHtml(packages: Package[], today: string): string {
+export function cardsHtml(packages: Package[], today: string): string {
   return packages.map((p) => {
     const rows = [["Outside", p.outside], ["Inside", p.inside], ["Protection", p.protection]].filter(([, text]) => text);
     const featured = p.best_seller || Boolean(p.promo) || onSale(p, today);
@@ -96,19 +99,25 @@ const timesAnswer = (c: Catalog) => CATEGORIES.map((g) => {
   return `${g.name} packages take ${timeLabel(range)}. `;
 }).join("") + "Each package shows its own time.";
 
-export const renderHome = (c: Catalog, banner: Banner, today: string, live: Live) => `<!doctype html>
+const fromPrice = (c: Catalog, today: string) => {
+  const prices = offered(c).map((p) => priceNow(p, today));
+  return prices.length ? `, From $${Math.min(...prices)}` : "";
+};
+
+export const footerHtml = (c: Catalog) => `<footer>
+  <div class="foot">
+    <div><a class="logo" href="/" aria-label="ReyisMobile home"></a><p><a href="tel:+17143415326">(714) 341-5326</a><br>7 days a week, 8 AM–7 PM</p></div>
+    <div class="foot-end"><p class="social"><a href="https://www.instagram.com/reyismobile" target="_blank" rel="noopener" aria-label="ReyisMobile on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"/></svg></a><a href="https://www.facebook.com/share/1AHxoWXDBV/" target="_blank" rel="noopener" aria-label="ReyisMobile on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M13.6 21.5v-8h2.7l.5-3.3h-3.2V8.100c0-1 .4-1.700 1.800-1.700H17V3.600c-.3 0-1.300-.1-2.400-.1-2.500 0-4.200 1.500-4.200 4.200v2.500H7.600v3.300h2.800v8z"/></svg></a></p><p>© 2026 ReyisMobile, <a href="/privacy/">Privacy</a></p></div>
+  </div>
+  <div class="foot-links"><p><b>Services</b>${pageLinks(c, "service")}</p><p><b>Cities</b>${pageLinks(c, "city")}</p></div>
+  <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
+  <p class="staff"><a href="/admin/">Rey’s login</a></p>
+</footer>`;
+
+export const renderHome = (c: Catalog, banner: Banner, today: string, live: Live, site: string) => `<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mobile Auto Detailing in Riverside, CA | ReyisMobile</title>
-<meta name="description" content="Rey details your car in your driveway in Riverside, Corona, Moreno Valley and nearby. Open 7 days. Book online.">
-<meta name="theme-color" content="#a5dbfb">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/site.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "AutoDetailing", "name": "ReyisMobile", "telephone": "+1-714-341-5326", "description": "Mobile auto detailing in Riverside County, California.", "areaServed": ["Riverside", "Corona", "Moreno Valley", "Jurupa Valley", "Eastvale", "Norco"], "openingHours": "Mo-Su 08:00-19:00", "sameAs": ["https://www.instagram.com/reyismobile"]}</script>
-</head>
+${headHtml({ site, path: "/", title: `Mobile Auto Detailing in Riverside, CA${fromPrice(c, today)} | ReyisMobile`,
+  description: "Rey details your car in your driveway in Riverside, Corona, Moreno Valley and nearby. Open 7 days. See prices and book online.", data: businessData(site, c, live.plans, today) })}
 <body class="home">
 <a class="skip" href="#main">Skip to content</a>
 ${bannerHtml(banner, today)}
@@ -124,7 +133,7 @@ ${bannerHtml(banner, today)}
 <main id="main">
 <section class="hero">
   <div class="hero-text">
-    <h1>Your car, detailed in your driveway.</h1>
+    <h1>Mobile detailing, right in your driveway.</h1>
     <p class="big-only">Rey comes to your home or office in Riverside, Corona, Moreno Valley and nearby. Pick a package, pick a time, and stay put.</p>
     <p class="phone-only">Rey comes to you in Riverside, Corona, Moreno Valley and nearby.</p>
     <div class="actions"><a class="btn btn-book" href="/book/">Book my detail</a><a class="btn btn-white" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text Rey</a></div>
@@ -139,42 +148,7 @@ ${quickHtml(c, today)}
 <section id="results" class="results">
   <div class="wrap results-top"><div><h2>What Rey walks up to, and what you get back.</h2><p class="lead">Every photo is a real customer’s car, straight from Rey’s jobs.</p></div>
     ${arrowsHtml("pairs", "photos")}</div>
-  <div class="pairs" id="pairs" tabindex="0" role="group" aria-label="Before and after photos, scroll sideways for more">
-      <figure class="pair">
-        <div class="pair-photos">
-          <div><img src="/img/cup-before.webp" width="716" height="955" loading="lazy" alt="Range Rover Sport, cup holders before"><span>Before</span></div>
-          <div><img src="/img/cup-after.webp" width="716" height="955" loading="lazy" alt="Range Rover Sport, cup holders after"><span>After</span></div>
-        </div>
-        <figcaption><b>Range Rover Sport</b> Cup holders <a href="https://www.instagram.com/reel/DQmcI6XCel0/" target="_blank" rel="noopener">Watch the video</a></figcaption>
-      </figure>
-      <figure class="pair">
-        <div class="pair-photos">
-          <div><img src="/img/floor-before.webp" width="716" height="955" loading="lazy" alt="Range Rover Evoque, driver’s floor before"><span>Before</span></div>
-          <div><img src="/img/floor-after.webp" width="716" height="955" loading="lazy" alt="Range Rover Evoque, driver’s floor after"><span>After</span></div>
-        </div>
-        <figcaption><b>Range Rover Evoque</b> Driver’s floor <a href="https://www.instagram.com/reel/DSf4yp-kmRh/" target="_blank" rel="noopener">Watch the video</a></figcaption>
-      </figure>
-      <figure class="pair">
-        <div class="pair-photos">
-          <div><img src="/img/light-before.webp" width="716" height="955" loading="lazy" alt="Honda CR-V, headlight restoration before"><span>Before</span></div>
-          <div><img src="/img/light-after.webp" width="716" height="955" loading="lazy" alt="Honda CR-V, headlight restoration after"><span>After</span></div>
-        </div>
-        <figcaption><b>Honda CR-V</b> Headlight restoration </figcaption>
-      </figure>
-      <figure class="pair">
-        <div class="pair-photos">
-          <div><img src="/img/paint-before.webp" width="716" height="955" loading="lazy" alt="Chevy Silverado, paint correction before"><span>Before</span></div>
-          <div><img src="/img/paint-after.webp" width="716" height="955" loading="lazy" alt="Chevy Silverado, paint correction after"><span>After</span></div>
-        </div>
-        <figcaption><b>Chevy Silverado</b> Paint correction <a href="https://www.instagram.com/reel/DUWP7PxkuNE/" target="_blank" rel="noopener">Watch the video</a></figcaption>
-      </figure>
-      <figure class="pair">
-        <div class="pair-photos">
-          <div><img src="/img/seat-before.webp" width="716" height="955" loading="lazy" alt="Chevy Malibu, back seat and floor before"><span>Before</span></div>
-          <div><img src="/img/seat-after.webp" width="716" height="955" loading="lazy" alt="Chevy Malibu, back seat and floor after"><span>After</span></div>
-        </div>
-        <figcaption><b>Chevy Malibu</b> Back seat and floor <a href="https://www.instagram.com/reel/DSf1b5NEiAX/" target="_blank" rel="noopener">Watch the video</a></figcaption>
-      </figure>
+  <div class="pairs" id="pairs" tabindex="0" role="group" aria-label="Before and after photos, scroll sideways for more">${ALL_PAIRS.map(pairHtml).join("")}
   </div>
 </section>
 
@@ -220,15 +194,19 @@ ${vipHtml(live)}
       <h2>Add-ons</h2>
       ${addonsHtml(c)}
       <h2 class="area-h">Where Rey goes</h2>
-      <p>Riverside, Corona, Moreno Valley, Jurupa Valley, Eastvale and Norco. A little outside that? <a href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20do%20you%20come%20out%20to%20">Text your address</a> and ask.</p>
+      <p class="page-links">${pageLinks(c, "city")}</p>
+      <p>A little outside those? <a href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20do%20you%20come%20out%20to%20">Text your address</a> and ask.</p>
     </div>
     <div id="questions">
       <h2>Questions</h2>
       <details><summary>Do you really come to me?</summary><p>Yes. Rey works at homes, apartments, offices and job sites, and brings the water and power.</p></details>
+      <details><summary>How much does mobile detailing cost?</summary><p>${costAnswer(c, today)}</p></details>
       <details><summary>How long does it take?</summary><p>${timesAnswer(c)}</p></details>
       <details><summary>Can the price change?</summary><p>It can. Size, condition, pet hair and stains all affect the work. If your car needs more, Rey tells you the price before starting.</p></details>
       <details><summary>How do I pay?</summary><p>${PAY_ANSWER[live.charge]}</p></details>
       <details><summary>Can you get out pet hair, stains and smells?</summary><p>Yes, that’s a specialty. Tell Rey about it when you book, and look for a package with steam and shampoo.</p></details>
+      <details><summary>How often should I get my car detailed?</summary><p>About every 3 months for most cars, because that’s how long a paint sealant usually lasts. Kids, pets or a long commute can make it sooner.</p></details>
+      <details><summary>Are you insured?</summary><p>Yes, ReyisMobile is fully insured.</p></details>
       <details><summary>How soon can I get in?</summary><p>Often the same week. The booking page shows every open time.</p></details>
     </div>
   </div>
@@ -240,14 +218,7 @@ ${vipHtml(live)}
   <div class="actions"><a class="btn btn-book" href="/book/">Book my detail</a><a class="btn btn-white" href="tel:+17143415326">Call (714) 341-5326</a></div>
 </section>
 </main>
-<footer>
-  <div class="foot">
-    <div><a class="logo" href="/" aria-label="ReyisMobile home"></a><p><a href="tel:+17143415326">(714) 341-5326</a><br>7 days a week, 8 AM–7 PM</p></div>
-    <div class="foot-end"><p class="social"><a href="https://www.instagram.com/reyismobile" target="_blank" rel="noopener" aria-label="ReyisMobile on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"/></svg></a><a href="https://www.facebook.com/share/1AHxoWXDBV/" target="_blank" rel="noopener" aria-label="ReyisMobile on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M13.6 21.5v-8h2.7l.5-3.3h-3.2V8.100c0-1 .4-1.700 1.800-1.700H17V3.600c-.3 0-1.300-.1-2.400-.1-2.500 0-4.200 1.500-4.200 4.200v2.500H7.600v3.300h2.800v8z"/></svg></a></p><p>© 2026 ReyisMobile, <a href="/privacy/">Privacy</a></p></div>
-  </div>
-  <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
-  <p class="staff"><a href="/admin/">Rey’s login</a></p>
-</footer>
+${footerHtml(c)}
 <div class="bar away"><a class="btn btn-book" href="/book/">Ready to book? <span aria-hidden="true">→</span></a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
 <script>
 const button = document.querySelector(".menu-btn"), menu = document.getElementById("menu");
