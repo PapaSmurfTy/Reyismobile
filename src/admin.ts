@@ -186,7 +186,11 @@ app.addEventListener("click", async (event) => {
   if (d.do === "logout") { await logout(); location.reload(); }
 
   if (booking && d.status) {
-    if (d.status === "canceled" && !confirm(`Cancel ${booking.name}'s booking? This opens the time back up. It doesn't text them or refund a deposit.`)) return;
+    if (d.status === "canceled" && !d.sure) {
+      d.sure = "1";
+      target.textContent = "Tap again to cancel";
+      return toast("Canceling opens the time back up. It doesn’t text them or refund a deposit.");
+    }
     const status = d.status as Booking["status"];
     const ok = await change("PATCH", `bookings/${booking.id}`, { status }, () => { booking.status = status; });
     if (ok && status === "confirmed") {
