@@ -14,6 +14,9 @@ export const REVIEWS: Review[] = [
   { name: "Mommy Of 2 D.", date: "Oct 2026", key: "Rey and his team showed up earlier than expected and did a thorough job.", text: "Excellent customer service, great response time, respectful and professional. Rey is Mobile took time to do a good job. I requested a mobile detail on short notice and Rey and his team showed up earlier than expected and did a thorough job. His prices are competitive and his workmanship is appreciated." },
 ];
 
+export const arrowsHtml = (row: string, what: string) =>
+  `<div class="arrows" data-row="${row}"><button type="button" data-move="-1" aria-label="Previous ${what}" disabled>←</button><button type="button" data-move="1" aria-label="More ${what}">→</button></div>`;
+
 const curly = (s: string) => esc(s.replaceAll("'", "’"));
 
 export function reviewsHtml(reviews: Review[]): string {
@@ -23,9 +26,9 @@ export function reviewsHtml(reviews: Review[]): string {
   <div class="wrap reviews-top">
     <div class="score"><strong>4.5</strong><span>out of 5 on Yelp, from 21 reviews</span></div>
     <h2>What people say after Rey leaves</h2>
-    ${cards && `<div class="arrows"><button type="button" data-move="-1" aria-label="Previous reviews" disabled>←</button><button type="button" data-move="1" aria-label="More reviews">→</button></div>`}
+    ${cards && arrowsHtml("review-cards", "reviews")}
   </div>
-  ${cards && `<ul class="review-cards" tabindex="0" aria-label="Yelp reviews">${cards}
+  ${cards && `<ul class="review-cards" id="review-cards" tabindex="0" aria-label="Yelp reviews">${cards}
   </ul>`}
   <div class="wrap nudge"><p>Your car could be next.</p><a class="btn btn-book" href="/book/">See open times</a></div>
 </section>`;

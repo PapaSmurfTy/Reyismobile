@@ -1,4 +1,5 @@
 import { addonPrice, CATEGORIES, CITIES, escapeHtml as esc, priceNow, timeLabel, totalMinutes, type Catalog, type Package } from "../lib/catalog.ts";
+import { parseBooking } from "../lib/booking-input.ts";
 import { clock, CLOSE, OPEN, riversideNow, shortDay, type Day } from "../lib/schedule.ts";
 
 type Availability = { depositCents: number; days: Day[] };
@@ -40,7 +41,7 @@ function layout() {
           <label class="f">Cell phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel"></label>
           <label class="f">Street address<input name="address" autocomplete="street-address"></label>
           <label class="f">City<select name="city">${CITIES.map((c) => `<option>${c}</option>`).join("")}</select></label>
-          <label class="f wide">Car (year, make and model)<input name="vehicle"></label>
+          <label class="f wide">Car (year, make and model)<input name="vehicle" placeholder="2021 Toyota Camry"></label>
           <label class="f wide">Anything Rey should know? (optional)<textarea name="notes" maxlength="500" placeholder="Pet hair, stains, gate code"></textarea></label>
         </div>
         <label class="trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
@@ -66,7 +67,7 @@ function drawPackages() {
     ${groups.length > 1 ? `<div class="pkg-tabs" role="group" aria-label="Kinds of packages">${groups.map((g) =>
       `<button type="button" data-category="${g.id}" aria-pressed="${g.id === state.pkg.category}">${g.name}</button>`).join("")}</div>` : ""}
     ${inCategory(state.pkg.category).map((p) => choice("radio", "package", p.id, p === state.pkg,
-      `<span><b>${esc(p.name)}</b><small>${esc(p.best_for)}${p.best_for ? ". " : ""}${timeLabel(p)}.</small></span><strong>$${priceNow(p, today)}</strong>`)).join("")}`;
+      `<span><b>${esc(p.name)}</b><small>${p.best_for ? `${esc(p.best_for)}<br>` : ""}${timeLabel(p)}</small></span><strong>$${priceNow(p, today)}</strong>`)).join("")}`;
   $("#packages").onclick = (event) => {
     const category = (event.target as HTMLElement).closest("button")?.dataset.category;
     if (!category || category === state.pkg.category) return;
@@ -92,6 +93,7 @@ function onChange(event: Event) {
   }
   if (input.name === "package") {
     state.pkg = catalog.packages.find((p) => p.id === input.value)!;
+    drawSummary();
     void loadTimes();
   }
 }
@@ -126,7 +128,13 @@ function drawWhen() {
     if (month) state.month = month;
     if (date) { state.date = date; state.time = ""; }
     if (time) state.time = time;
-    if (month || date || time) { drawWhen(); drawSummary(); showError(""); }
+    if (month || date || time) {
+      drawWhen();
+      drawSummary();
+      showError("");
+      // Redrawing drops keyboard focus, so put it back where it was.
+      $(time ? `[data-time="${time}"]` : date ? `[data-date="${date}"]` : ".month button:enabled")?.focus({ preventScroll: true });
+    }
   };
 }
 
@@ -139,12 +147,34 @@ function drawSummary() {
     ${row(esc(state.pkg.name), `$${priceNow(state.pkg, today)}`)}
     ${extras.map((a) => row(esc(a.name), addonPrice(a))).join("")}
     ${extras.length ? row("Time set aside", timeLabel({ min_minutes: jobMinutes(), minutes: jobMinutes() })) : ""}
-    ${state.time ? row("When", `${longDay(state.date)}, ${clock(state.time)}`) : ""}
+    ${state.time ? row("When", `${shortDay(state.date)} at ${clock(state.time)}`) : ""}
     ${row(extras.some((a) => a.price_max) ? "Starts at" : "Total", `$${total}`, "total")}
     ${deposit ? row("Deposit due now", dollars(deposit)) + `<p class="fine">Your deposit goes toward the total. You pay the rest after the job.</p>`
       : `<p class="fine">You pay after the job. The price can change with size, condition, pet hair and stains, and Rey tells you before starting.</p>`}`;
   const at = state.time ? `${shortDay(state.date)} at ${clock(state.time)}` : "";
   $(".submit").textContent = deposit ? `Hold ${at || "my time"} for ${dollars(deposit)}` : `Book ${at || "my detail"}`;
+}
+
+/** Puts the message on the field itself and takes the customer there. */
+function showFieldError(name: string, message: string) {
+  const input = $<HTMLInputElement>(`[name="${name}"]`);
+  const note = document.createElement("span");
+  note.className = "field-err";
+  note.id = `${name}-error`;
+  note.textContent = message;
+  input.after(note);
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-describedby", note.id);
+  input.focus({ preventScroll: true });
+  input.closest("label")!.scrollIntoView({ block: "center" });
+  input.addEventListener("input", () => clearFieldError(input), { once: true });
+}
+
+function clearFieldError(input: HTMLElement) {
+  if (!input.hasAttribute("aria-invalid")) return;
+  input.removeAttribute("aria-invalid");
+  input.removeAttribute("aria-describedby");
+  input.nextElementSibling?.remove();
 }
 
 const showError = (message: string) => { $("#error").innerHTML = message ? '<p class="err"></p>' : ""; if (message) $("#error p").textContent = message; };
@@ -180,19 +210,37 @@ async function alertRey(b: { name: string; phone: string; address: string; city:
     addons: picked().map((a) => a.name).join(", "),
     name: b.name, phone: b.phone, address: `${b.address}, ${b.city}`, vehicle: b.vehicle, notes: b.notes,
   });
-  await fetch("/book/", { method: "POST", body, signal: AbortSignal.timeout(4000) }).catch(() => {});
+  // Not AbortSignal.timeout: iPhones before iOS 16 don't have it, and it would make a saved booking look failed.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 4000);
+  await fetch("/book/", { method: "POST", body, signal: stop.signal }).catch(() => {});
+  clearTimeout(timer);
 }
 
 async function submit(event: Event) {
   event.preventDefault();
   const form = new FormData(event.target as HTMLFormElement);
-  if (!state.time) return showError("Pick a day and time first.");
+  root.querySelectorAll<HTMLElement>("[aria-invalid]").forEach(clearFieldError);
+  if (!state.time) {
+    showError("");
+    $("#when .err")?.remove();
+    const target = $(".times") ?? $("#when");
+    target.insertAdjacentHTML("beforebegin", '<p class="err" role="alert">Pick a time to finish booking.</p>');
+    target.previousElementSibling!.scrollIntoView({ block: "center" });
+    target.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    return;
+  }
   const field = (name: string) => String(form.get(name) ?? "");
   const booking = {
     packageId: state.pkg.id, addonIds: [...state.addons], date: state.date, time: state.time,
     name: field("name"), phone: field("phone"), address: field("address"), city: field("city"),
     vehicle: field("vehicle"), notes: field("notes"), website: field("website"),
   };
+  const checked = parseBooking(booking);
+  if (!checked.ok) {
+    showError("");
+    return showFieldError(checked.field, checked.error);
+  }
   const button = $<HTMLButtonElement>(".submit");
   button.disabled = true;
   showError("");

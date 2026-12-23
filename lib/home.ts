@@ -1,5 +1,5 @@
 import { clock, shortDay } from "./schedule.ts";
-import { reviewsHtml, REVIEWS } from "./reviews.ts";
+import { arrowsHtml, reviewsHtml, REVIEWS } from "./reviews.ts";
 import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, offered, onSale, priceNow, shortDate, timeLabel, visible, type Banner, type Catalog, type Package } from "./catalog.ts";
 
 /** Facts read live from the calendar and settings. nextOpen is a "YYYY-MM-DDTHH:MM" start time. */
@@ -21,7 +21,7 @@ export function quickHtml(c: Catalog, today: string): string {
   // Four fit across. Best sellers and specials always make it in, in Rey's order.
   const top = new Set([...list].sort((a, b) => Number(b.best_seller || onSale(b, today)) - Number(a.best_seller || onSale(a, today))).slice(0, 4));
   return `<div class="quick">${list.filter((p) => top.has(p)).map((p) =>
-    `<a href="/book/?package=${p.id}"><b>${esc(shortName(p))}</b><strong>${priceHtml(p, today)}</strong><span>${p.best_seller ? "Best seller, " : ""}${timeLabel(p)}</span></a>`).join("")}</div>`;
+    `<a href="/book/?package=${p.id}"><b>${esc(shortName(p))}</b><strong>${priceHtml(p, today)}</strong><span>${timeLabel(p)}</span>${p.best_seller ? " <em>Best seller</em>" : ""}</a>`).join("")}</div>`;
 }
 
 function cardsHtml(packages: Package[], today: string): string {
@@ -107,8 +107,9 @@ ${quickHtml(c, today)}
 </div>
 
 <section id="results" class="results">
-  <div class="wrap"><h2>What Rey walks up to, and what you get back.</h2><p class="lead">Every photo is a real customer's car, straight from Rey's jobs.</p></div>
-  <div class="pairs" tabindex="0" role="group" aria-label="Before and after photos, scroll sideways for more">
+  <div class="wrap results-top"><div><h2>What Rey walks up to, and what you get back.</h2><p class="lead">Every photo is a real customer’s car, straight from Rey’s jobs.</p></div>
+    ${arrowsHtml("pairs", "photos")}</div>
+  <div class="pairs" id="pairs" tabindex="0" role="group" aria-label="Before and after photos, scroll sideways for more">
       <figure class="pair">
         <div class="pair-photos">
           <div><img src="/img/cup-before.webp" width="716" height="955" loading="lazy" alt="Range Rover Sport, cup holders before"><span>Before</span></div>
@@ -118,10 +119,10 @@ ${quickHtml(c, today)}
       </figure>
       <figure class="pair">
         <div class="pair-photos">
-          <div><img src="/img/floor-before.webp" width="716" height="955" loading="lazy" alt="Range Rover Evoque, driver's floor before"><span>Before</span></div>
-          <div><img src="/img/floor-after.webp" width="716" height="955" loading="lazy" alt="Range Rover Evoque, driver's floor after"><span>After</span></div>
+          <div><img src="/img/floor-before.webp" width="716" height="955" loading="lazy" alt="Range Rover Evoque, driver’s floor before"><span>Before</span></div>
+          <div><img src="/img/floor-after.webp" width="716" height="955" loading="lazy" alt="Range Rover Evoque, driver’s floor after"><span>After</span></div>
         </div>
-        <figcaption><b>Range Rover Evoque</b> Driver's floor <a href="https://www.instagram.com/reel/DSf4yp-kmRh/" target="_blank" rel="noopener">Watch the video</a></figcaption>
+        <figcaption><b>Range Rover Evoque</b> Driver’s floor <a href="https://www.instagram.com/reel/DSf4yp-kmRh/" target="_blank" rel="noopener">Watch the video</a></figcaption>
       </figure>
       <figure class="pair">
         <div class="pair-photos">
@@ -160,8 +161,8 @@ ${reviewsHtml(REVIEWS)}
 <section id="vip" class="vip">
   <div class="wrap vip-grid">
     <div class="vip-text">
-      <h2>Keep it clean all year. The first one's free.</h2>
-      <p>VIP members get a detail every two weeks and get booked first. Your card is saved when you join, and you aren't charged until the second visit.</p>
+      <h2>Keep it clean all year.<br>The first one’s free.</h2>
+      <p>VIP members get a detail every two weeks and get booked first. Your card is saved when you join, and you aren’t charged until the second visit.</p>
     </div>
     <div class="vip-plans">
       <article><h3>VIP Clean</h3><p class="price">$149<small> a month</small></p><p>A Simple Detail every 2 weeks, plus priority booking.</p><a class="btn btn-book" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20want%20to%20join%20VIP%20Clean%20at%20%24149%20a%20month.">Text to join VIP Clean</a></article>
@@ -173,11 +174,11 @@ ${reviewsHtml(REVIEWS)}
 <section class="wrap split">
   <div class="split-photo"><video id="wash" muted loop playsinline preload="none" poster="/img/wash-still.webp" width="540" height="524" data-animated="/video/wash.webp" aria-label="Foaming, rinsing and finishing a white Corvette in a driveway"><source src="/video/wash.mp4" type="video/mp4"></video></div>
   <div>
-    <h2>You don't have to go anywhere.</h2>
+    <h2>You don’t have to go anywhere.</h2>
     <ol class="steps">
       <li><b>Book online.</b> Choose a package, then any open day and time.</li>
       <li><b>Get a text.</b> Rey confirms your time and answers any questions.</li>
-      <li><b>Hand over the keys.</b> Rey brings the water, power and products, and works right where you're parked.</li>
+      <li><b>Hand over the keys.</b> Rey brings the water, power and products, and works right where you’re parked.</li>
     </ol>
     <a class="btn btn-book" href="/book/">See open times</a>
   </div>
@@ -208,7 +209,7 @@ ${reviewsHtml(REVIEWS)}
       <details><summary>How long does it take?</summary><p>${timesAnswer(c)}</p></details>
       <details><summary>Can the price change?</summary><p>It can. Size, condition, pet hair and stains all affect the work. If your car needs more, Rey tells you the price before starting.</p></details>
       <details><summary>How do I pay?</summary><p>Cash, Zelle, Venmo, Cash App or card, after the job is done.${live.depositsOn ? " A deposit holds your time when you book, and it goes toward the total." : ""}</p></details>
-      <details><summary>Can you get out pet hair, stains and smells?</summary><p>Yes, that's a specialty. Tell Rey about it when you book, and look for a package with steam and shampoo.</p></details>
+      <details><summary>Can you get out pet hair, stains and smells?</summary><p>Yes, that’s a specialty. Tell Rey about it when you book, and look for a package with steam and shampoo.</p></details>
       <details><summary>How soon can I get in?</summary><p>Often the same week. The booking page shows every open time.</p></details>
     </div>
   </div>
@@ -233,6 +234,8 @@ const button = document.querySelector(".menu-btn"), menu = document.getElementBy
 const show = (open) => { button.setAttribute("aria-expanded", open); menu.classList.toggle("open", open); };
 button.onclick = () => show(button.getAttribute("aria-expanded") !== "true");
 menu.onclick = () => show(false);
+document.addEventListener("click", (event) => { if (!event.target.closest(".nav")) show(false); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && menu.classList.contains("open")) { show(false); button.focus(); } });
 
 const list = document.getElementById("package-list");
 const openTab = (tab) => list.querySelectorAll("[role=tab]").forEach((t) => {
@@ -269,16 +272,20 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     setTimeout(() => { if (wash.paused) swap(); }, 2500);
   }, { rootMargin: "300px" }).observe(wash);
 }
-const row = document.querySelector(".review-cards"), arrows = document.querySelectorAll(".arrows button");
-if (row) {
-  arrows.forEach((b) => b.addEventListener("click", () => {
+document.querySelectorAll(".arrows").forEach((box) => {
+  const row = document.getElementById(box.dataset.row), arrows = box.children;
+  box.addEventListener("click", (event) => {
+    const arrow = event.target.closest("button");
+    if (!arrow) return;
     const step = row.children[1].offsetLeft - row.children[0].offsetLeft;
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    row.scrollBy({ left: b.dataset.move * step * Math.max(1, Math.floor(row.clientWidth / step) - 1), behavior: smooth ? "smooth" : "auto" });
-  }));
+    row.scrollBy({ left: arrow.dataset.move * step * Math.max(1, Math.floor(row.clientWidth / step) - 1), behavior: smooth ? "smooth" : "auto" });
+  });
   const update = () => { arrows[0].disabled = row.scrollLeft < 8; arrows[1].disabled = row.scrollLeft + row.clientWidth > row.scrollWidth - 8; };
-  row.addEventListener("scroll", update, { passive: true }); addEventListener("resize", update); update();
-}
+  row.addEventListener("scroll", update, { passive: true });
+  addEventListener("resize", update);
+  update();
+});
 
 // On computers the button follows along, and steps aside while the first or last big booking button is on screen.
 const bar = document.querySelector(".bar"), big = new Set();
