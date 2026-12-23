@@ -1,4 +1,3 @@
-import { acceptInvite, getUser, handleAuthCallback, login, logout, recoverPassword, requestPasswordRecovery } from "@netlify/identity";
 import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, onSale, shortDate, timeLabel, type Addon, type Banner, type Catalog, type Category, type Package } from "../lib/catalog.ts";
 import { parseAddon, parseBanner, parsePackage } from "../lib/catalog-input.ts";
 import { cycle, parsePlan, PROVIDERS, type Charge, type Plan, type ProviderName } from "../lib/plans.ts";
@@ -36,7 +35,7 @@ let editing = "";
 /** Which list the Packages page shows. */
 let section: Category | "addons" | "special" = "full";
 let vipView: "members" | "plans" = "members";
-let settingsView: "payments" | "schedule" = "payments";
+let settingsView: "payments" | "schedule" | "login" = "payments";
 /** The booking whose payment form is open, and the account being connected. */
 let asking = "";
 let connecting: ProviderName | "" = "";
@@ -58,12 +57,15 @@ function toast(message: string) {
   setTimeout(() => el.remove(), 4000);
 }
 
+class SignedOut extends Error {}
+
 async function api(method: string, path: string, body?: unknown) {
   if (isDemo) return {};
   const response = await fetch(`/api/admin/${path}`, {
     method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const result = await response.json().catch(() => ({}));
+  if (response.status === 401) throw new SignedOut("Log in again to keep going.");
   if (!response.ok) throw new Error(result.error ?? "That didn’t save. Try again.");
   return result;
 }
@@ -77,7 +79,8 @@ async function change(method: string, path: string, body: unknown, local: () => 
     draw();
     return true;
   } catch (error) {
-    if (!keepTyping) draw();
+    if (error instanceof SignedOut && !keepTyping) showLogin();
+    else if (!keepTyping) draw();
     toast((error as Error).message);
     return false;
   }
@@ -356,8 +359,13 @@ function paymentSettings() {
       `<li><span><b>${esc(p.name)}</b>${esc(p.what)}, ${new Date(p.paid_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span><b>${money(p.cents)}</b></li>`).join("")}</ul>` : "<p>Payments made on your site show up here.</p>"}</section>`;
 }
 
+const loginSettings = () => `
+    <form class="set" data-form="password"><h2>Change your password</h2><p>This logs out every other phone and computer.</p><input name="username" value="Rey" autocomplete="username" hidden>
+      ${passwordField("Current password", "current-password", "current")}${passwordField("New password, 10 characters or more", "new-password")}
+      <button class="btn btn-main">Save new password</button><p class="fine">You stay logged in on this device for 30 days, or until you log out.</p></form>`;
+
 function settingsPage() {
-  return `<h1>Settings</h1>${subTabs("Settings", "settings", settingsView, [["payments", "Payments"], ["schedule", "Schedule"]])}${settingsView === "payments" ? paymentSettings() : `
+  return `<h1>Settings</h1>${subTabs("Settings", "settings", settingsView, [["payments", "Payments"], ["schedule", "Schedule"], ["login", "Login"]])}${settingsView === "payments" ? paymentSettings() : settingsView === "login" ? loginSettings() : `
     <form class="set" data-form="times"><h2>Break between jobs</h2><p>Added after every new booking. You can change it on any single booking too.</p>
       <label class="mins"><span><b>Break after every job</b></span><input type="number" name="break" min="0" max="240" step="5" inputmode="numeric" value="${data.settings.break_minutes}"> min</label>
       <button class="btn btn-main">Save break</button><p class="fine">How long each job takes is set under Packages.</p></form>`}`;
@@ -386,7 +394,7 @@ app.addEventListener("click", async (event) => {
   if (d.tab) { tab = d.tab as Tab; draw(); scrollTo(0, 0); }
   if (d.person) { person = d.person; draft = ""; draw(); }
   if (d.quick) { draft = quickTexts(people().find((b) => b.phone === person)!)[d.quick]; draw(); }
-  if (d.do === "logout") { await logout(); location.reload(); }
+  if (d.do === "logout") { await login("DELETE"); location.reload(); }
 
   if (booking && d.status) {
     if (d.status === "canceled" && !d.sure) {
@@ -575,6 +583,15 @@ app.addEventListener("submit", async (event) => {
     if (await change("PUT", "banner", parsed.value, () => { data.banner = parsed.value; }, true)) toast("Special saved.");
     return;
   }
+  if (target.dataset.form === "password") {
+    if (isDemo) return toast("Sample only. The password didn’t change.");
+    try {
+      await login("PATCH", Object.fromEntries(form));
+      target.reset();
+      toast("Password changed.");
+    } catch (error) { toast((error as Error).message); }
+    return;
+  }
   if (target.dataset.form === "times") {
     await saveSettings({ ...data.settings, break_minutes: Number(form.get("break")) }, "Break saved.");
   }
@@ -598,43 +615,38 @@ function authForm(title: string, fields: string, button: string, onSubmit: (form
   };
 }
 
-const passwordField = (label: string, autocomplete: string) =>
-  `<label class="f">${label}<input name="password" type="password" required minlength="8" autocomplete="${autocomplete}"></label>`;
+const passwordField = (label: string, autocomplete: string, name = "password") =>
+  `<label class="f">${label}<input name="${name}" type="password" required ${autocomplete === "new-password" ? 'minlength="10"' : ""} autocomplete="${autocomplete}"></label>`;
+
+async function login(method: "POST" | "PUT" | "PATCH" | "DELETE", body: object = {}) {
+  const response = await fetch("/api/login", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? (response.status === 429 ? "Too many tries. Wait a minute." : "That isn’t working right now. Try again in a minute."));
+}
 
 function showLogin() {
-  authForm("Rey’s admin", `<label class="f">Email<input name="email" type="email" required autocomplete="username"></label>${passwordField("Password", "current-password")}`,
-    "Log in", (form) => login(String(form.get("email")), String(form.get("password"))), '<button type="button" class="link">Forgot password</button>');
-  app.querySelector<HTMLButtonElement>(".link")!.onclick = async () => {
-    const email = app.querySelector<HTMLInputElement>("[name=email]")!.value;
-    if (!email) return toast("Type your email first.");
-    await requestPasswordRecovery(email).then(() => toast("Check your email for a reset link."), () => toast("Wait 15 minutes, then try again."));
-  };
+  authForm("Rey’s admin", `<label class="f">Username<input name="username" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>${passwordField("Password", "current-password")}`,
+    "Log in", (form) => login("POST", Object.fromEntries(form)), '<button type="button" class="link">Set or reset password</button>');
+  app.querySelector<HTMLButtonElement>(".link")!.onclick = showSetup;
+}
+
+function showSetup() {
+  authForm("Set the password", `<p>You need a setup code from PrimeSites. Each code works once.</p><input name="username" value="Rey" autocomplete="username" hidden>
+    <label class="f">Setup code<input name="code" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>${passwordField("New password, 10 characters or more", "new-password")}`,
+    "Save and log in", (form) => login("PUT", Object.fromEntries(form)), '<button type="button" class="link">Back to login</button>');
+  app.querySelector<HTMLButtonElement>(".link")!.onclick = showLogin;
 }
 
 async function start() {
   if (isDemo) { data = sampleData(); return draw(); }
-  if (!(await getUser())) return showLogin();
   try {
     data = await api("GET", "overview");
     draw();
   } catch (error) {
-    app.innerHTML = `<div class="login"><h1>Can’t open the admin</h1><p>${esc((error as Error).message)}</p><button class="btn btn-main">Log out</button></div>`;
-    app.querySelector("button")!.onclick = async () => { await logout(); location.reload(); };
+    if (error instanceof SignedOut) return showLogin();
+    app.innerHTML = `<div class="login"><h1>Can’t open the admin</h1><p>${esc((error as Error).message)}</p><button class="btn btn-main">Try again</button></div>`;
+    app.querySelector("button")!.onclick = () => location.reload();
   }
 }
 
-async function open() {
-  const recovery = new URLSearchParams(location.hash.slice(1)).get("recovery_token");
-  if (recovery) {
-    history.replaceState(null, "", location.pathname);
-    return authForm("Pick a new password", passwordField("New password", "new-password"), "Save password", (form) => recoverPassword(recovery, String(form.get("password"))));
-  }
-  const callback = isDemo ? null : await handleAuthCallback().catch(() => null);
-  if (callback?.type === "invite" && callback.token) {
-    const token = callback.token;
-    return authForm("Welcome. Pick a password.", passwordField("Password", "new-password"), "Open my admin", (form) => acceptInvite(token, String(form.get("password"))));
-  }
-  return start();
-}
-
-void open();
+void start();

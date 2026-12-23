@@ -16,7 +16,7 @@ const STAMP = `'YYYY-MM-DD"T"HH24:MI'`;
 const HOLD_MINUTES = 35;
 let database: ReturnType<typeof getDatabase> | undefined;
 export const pool = () => (database ??= getDatabase()).pool;
-const rows = async <T>(text: string, values: unknown[] = []): Promise<T[]> => (await pool().query(text, values)).rows as T[];
+export const rows = async <T>(text: string, values: unknown[] = []): Promise<T[]> => (await pool().query(text, values)).rows as T[];
 
 export async function getSettings(): Promise<Settings> {
   return (await rows<Settings>("SELECT charge, payment_provider, deposit_cents, break_minutes FROM settings WHERE id = 1"))[0];

@@ -1,7 +1,7 @@
 import type { Config, Context } from "@netlify/functions";
-import { getUser } from "@netlify/identity";
+import { isSignedIn } from "../../lib/admin-login.ts";
 import { usPhone } from "../../lib/booking-input.ts";
-import { isUuid, json, problem, readJson } from "../../lib/http.ts";
+import { fromThisSite, isUuid, json, problem, readJson } from "../../lib/http.ts";
 import { parseAddon, parseBanner, parsePackage, parseSections } from "../../lib/catalog-input.ts";
 import { isProvider, ProviderError, providers } from "../../lib/payments.ts";
 import { parsePlan, PROVIDERS } from "../../lib/plans.ts";
@@ -111,9 +111,8 @@ async function editCatalog(method: string, table: "packages" | "addons" | "plans
 }
 
 export default async (req: Request, context: Context) => {
-  const user = await getUser();
-  if (!user) return problem("Log in first.", 401);
-  if (!user.roles?.includes("admin")) return problem("This login isn't set up as an admin yet.", 403);
+  if (!(await isSignedIn(req))) return problem("Log in first.", 401);
+  if (req.method !== "GET" && !fromThisSite(req)) return problem("Open the admin and try again.", 403);
 
   const { resource, id } = context.params;
   const route = `${req.method} ${resource}`;

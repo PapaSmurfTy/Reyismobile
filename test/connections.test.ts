@@ -10,8 +10,10 @@ import { consentText, dueNow, parsePlan, STARTING_PLANS } from "../lib/plans.ts"
 import { addDays, riversideNow } from "../lib/schedule.ts";
 import { lock, unlock } from "../lib/secret-box.ts";
 import * as store from "../lib/store.ts";
+import admin from "../netlify/functions/admin.mts";
 import botApi from "../netlify/functions/bot-bookings.mts";
 import createBooking from "../netlify/functions/create-booking.mts";
+import login from "../netlify/functions/login.mts";
 import membership from "../netlify/functions/membership.mts";
 import pay from "../netlify/functions/pay.mts";
 import webhook from "../netlify/functions/payment-webhook.mts";
@@ -189,4 +191,64 @@ test("with Whop connected: a deposit books after payment, then the balance link 
 
   await store.forgetConnection("whop");
   assert.equal((await store.getSettings()).charge, "nothing");
+});
+
+const auth = (method: string, body: unknown, { cookie = "", origin = SITE, ip = "10.0.0.1" } = {}) =>
+  login(new Request(`${SITE}/api/login`, { method, body: JSON.stringify(body), headers: { Origin: origin, Cookie: cookie } }), { ip } as any);
+const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0];
+const adminAs = (cookie: string, method = "GET", resource = "overview", id?: string, origin = SITE) =>
+  admin(new Request(`${SITE}/api/admin/${resource}`, { method, headers: { Cookie: cookie, Origin: origin }, body: method === "GET" ? undefined : "{}" }), context({ resource, id }));
+
+test("every admin request is refused without a sign-in", async () => {
+  const routes = [["GET", "overview"], ["PUT", "settings"], ["POST", "packages"], ["DELETE", "packages", "simple"], ["PUT", "addons", "headlights"], ["DELETE", "plans", "clean"], ["PUT", "accounts", "stripe"],
+    ["DELETE", "accounts", "whop"], ["DELETE", "members", "x"], ["POST", "payment-requests"], ["PUT", "sections"], ["PUT", "banner"], ["PATCH", "bookings", "x"], ["POST", "time-off"], ["DELETE", "time-off", "1"], ["POST", "messages"]];
+  for (const [method, resource, id] of routes)
+    for (const cookie of ["", "__Host-rey_admin=", "__Host-rey_admin=made-up"]) assert.equal((await adminAs(cookie, method, resource, id)).status, 401, `${method} ${resource}`);
+  assert.equal((await auth("PATCH", { current: "x", password: "another-long-one" })).status, 401);
+});
+
+test("Rey's password is set once per code, signs in, changes and signs out", async () => {
+  const first = "first-test-password", second = "second-test-password";
+  delete process.env.ADMIN_SETUP_CODE;
+  assert.equal((await auth("PUT", { code: "", password: first })).status, 503);
+  process.env.ADMIN_SETUP_CODE = "a".repeat(32);
+  assert.equal((await auth("POST", { username: "Rey", password: "" })).status, 401);
+  assert.equal((await auth("PUT", { code: "wrong", password: first })).status, 400);
+  assert.equal((await auth("PUT", { code: "a".repeat(32), password: "short" })).status, 400);
+  assert.equal((await auth("PUT", { code: "a".repeat(32), password: first })).status, 200);
+  assert.equal((await auth("PUT", { code: "a".repeat(32), password: second })).status, 400);
+
+  const [saved] = await store.rows<{ password_hash: string }>("SELECT * FROM admin_login");
+  assert.ok(!JSON.stringify(saved).includes(first));
+  assert.equal((await auth("POST", { username: "Rey", password: first }, { origin: "https://evil.test" })).status, 403);
+  const wrongName = await auth("POST", { username: "Ray", password: first }), wrongPassword = await auth("POST", { username: "Rey", password: second });
+  assert.deepEqual([wrongName.status, await wrongName.json()], [wrongPassword.status, await wrongPassword.json()]);
+
+  const signedIn = await auth("POST", { username: " REY ", password: first });
+  assert.match(signedIn.headers.get("set-cookie")!, /^__Host-rey_admin=[\w-]{43}; Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict$/);
+  const phone = cookieOf(signedIn), laptop = cookieOf(await auth("POST", { username: "rey", password: first }));
+  assert.equal((await adminAs(phone)).status, 200);
+  assert.equal((await adminAs(phone, "PUT", "settings", undefined, "https://evil.test")).status, 403);
+
+  assert.equal((await auth("PATCH", { current: second, password: second }, { cookie: phone })).status, 400);
+  const fresh = cookieOf(await auth("PATCH", { current: first, password: second }, { cookie: phone }));
+  assert.deepEqual(await Promise.all([phone, laptop, fresh].map(async (c) => (await adminAs(c)).status)), [401, 401, 200]);
+  assert.equal((await auth("POST", { username: "Rey", password: first })).status, 401);
+
+  await store.rows("UPDATE admin_sessions SET expires_at = NOW() - INTERVAL '1 second'");
+  assert.equal((await adminAs(fresh)).status, 401);
+  const last = cookieOf(await auth("POST", { username: "Rey", password: second }));
+  await auth("DELETE", {}, { cookie: last });
+  assert.equal((await adminAs(last)).status, 401);
+
+  process.env.ADMIN_SETUP_CODE = "b".repeat(32);
+  assert.equal((await auth("PUT", { code: "b".repeat(32), password: first })).status, 200);
+  assert.equal((await auth("POST", { username: "Rey", password: first })).status, 200);
+});
+
+test("wrong guesses run out, even sent all at once, and others can still sign in", async () => {
+  const guesses = await Promise.all(Array.from({ length: 12 }, () => auth("POST", { username: "Rey", password: "guess" }, { ip: "10.6.6.6" })));
+  assert.ok(guesses.filter((r) => r.status === 401).length <= 8);
+  assert.equal((await auth("POST", { username: "Rey", password: "first-test-password" }, { ip: "10.6.6.6" })).status, 429);
+  assert.equal((await auth("POST", { username: "Rey", password: "first-test-password" })).status, 200);
 });

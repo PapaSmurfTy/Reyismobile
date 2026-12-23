@@ -246,6 +246,7 @@ ${vipHtml(live)}
     <div class="foot-end"><p class="social"><a href="https://www.instagram.com/reyismobile" target="_blank" rel="noopener" aria-label="ReyisMobile on Instagram"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"/></svg></a><a href="https://www.facebook.com/share/1AHxoWXDBV/" target="_blank" rel="noopener" aria-label="ReyisMobile on Facebook"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M13.6 21.5v-8h2.7l.5-3.3h-3.2V8.100c0-1 .4-1.700 1.800-1.700H17V3.600c-.3 0-1.300-.1-2.400-.1-2.500 0-4.200 1.500-4.200 4.200v2.500H7.600v3.300h2.800v8z"/></svg></a></p><p>© 2026 ReyisMobile, <a href="/privacy/">Privacy</a></p></div>
   </div>
   <p class="made"><a href="https://primesites.io" target="_blank" rel="noopener">Made with Primesites</a></p>
+  <p class="staff"><a href="/admin/">Rey’s login</a></p>
 </footer>
 <div class="bar away"><a class="btn btn-book" href="/book/">Ready to book? <span aria-hidden="true">→</span></a><a class="btn btn-soft" href="sms:+17143415326?&amp;body=Hi%20Rey%2C%20I%20have%20a%20question%20about%20a%20detail.">Text</a><a class="btn btn-soft" href="tel:+17143415326">Call</a></div>
 <script>

@@ -43,3 +43,4 @@
   .page { padding: 20px 14px 60px; } .job { grid-template-columns: 1fr; padding: 18px 16px; } .job p > a { display: inline-block; padding: 8px 0; } .day { grid-template-columns: 1fr auto; gap: 0 12px; } .day > div { grid-column: 1 / -1; grid-row: 2; } .chat { grid-template-columns: 1fr; }
 }
 @media (max-width: 360px) { .head { padding-inline: 8px; } .tabs button { font-size: 12px; padding-inline: 0; } .tabs i { padding: 1px 5px; margin-left: 2px; } .page { padding-inline: 10px; } .page .pkg-tabs button { font-size: 14px; padding-inline: 2px; } }
+.set[data-form="password"] .f { margin-top: 16px; } .set[data-form="password"] .btn { margin-top: 18px; }

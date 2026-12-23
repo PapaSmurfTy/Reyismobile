@@ -5,3 +5,5 @@ export const problem = (error: string, status: number) => json({ error }, status
 export const readJson = async (req: Request): Promise<any> => {
   try { return await req.json(); } catch { return null; }
 };
+/** Stops other websites from sending requests with Rey's sign-in. */
+export const fromThisSite = (req: Request) => req.headers.get("origin") === new URL(req.url).origin;
