@@ -36,6 +36,7 @@ export function sampleData(): Overview {
   });
   return {
     ...sampleCatalog(),
+    invites: [{ id: "i1", plan_id: "vip-clean", plan_name: "VIP Clean", price: 149, name: "Sample Client E", phone: "9515550113", starts_on: addDays(today, 14) }],
     members: [
       member("m1", 9, { name: "Sample Member A", phone: "9515550111", vehicle: "2022 BMW X5", plan_name: "VIP Protect", price: 249, status: "trialing" }),
       member("m2", 21, { name: "Sample Member B", phone: "9515550112", vehicle: "2020 Lexus RX", city: "Corona" }),

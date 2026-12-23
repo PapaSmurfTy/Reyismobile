@@ -3,7 +3,7 @@ import type { Addon, Banner, Catalog, Package, Sections } from "./catalog.ts";
 import type { BookingInput } from "./booking-input.ts";
 import { isUuid } from "./http.ts";
 import { providers, type Change, type Connection } from "./payments.ts";
-import { type Charge, type Plan, type ProviderName } from "./plans.ts";
+import { type Charge, type InviteInput, type Plan, type ProviderName } from "./plans.ts";
 import type { BotBooking } from "./bot.ts";
 import type { Busy } from "./schedule.ts";
 import { lock, unlock } from "./secret-box.ts";
@@ -190,11 +190,11 @@ export async function forgetConnection(provider: ProviderName) {
 
 export const getPlans = () => rows<Plan>("SELECT id, name, price, about, free_days, hidden FROM plans ORDER BY position, id");
 
-export type NewMember = { plan: Plan; name: string; phone: string; address: string; city: string; vehicle: string; consent: string; provider: ProviderName };
+export type NewMember = { plan: Plan; name: string; phone: string; address: string; city: string; vehicle: string; consent: string; provider: ProviderName; inviteId: string | null };
 export async function startMember(m: NewMember) {
   return (await rows<{ id: string; token: string }>(
-    `INSERT INTO members (plan_name, price, name, phone, address, city, vehicle, consent, provider) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, token`,
-    [m.plan.name, m.plan.price, m.name, m.phone, m.address, m.city, m.vehicle, m.consent, m.provider]))[0];
+    `INSERT INTO members (plan_name, price, name, phone, address, city, vehicle, consent, provider, invite_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, token`,
+    [m.plan.name, m.plan.price, m.name, m.phone, m.address, m.city, m.vehicle, m.consent, m.provider, m.inviteId]))[0];
 }
 
 export type Member = {
@@ -206,6 +206,17 @@ const MEMBER = "SELECT id, token, status, ending, plan_name, price, name, phone,
 export const listMembers = () => rows<Member>(`${MEMBER} WHERE status <> 'started' ORDER BY created_at DESC LIMIT 500`);
 export const getMember = async (by: "id" | "token", value: string) => (await rows<Member>(`${MEMBER} WHERE ${by} = $1`, [value]))[0] ?? null;
 export const markEnding = (id: string) => rows("UPDATE members SET ending = TRUE WHERE id = $1", [id]);
+
+export type Invite = InviteInput & { id: string; plan_name: string; price: number };
+const JOINED = "EXISTS (SELECT 1 FROM members m WHERE m.invite_id = i.id AND m.status <> 'started')";
+const INVITE = `SELECT i.id, i.plan_id, i.name, i.phone, i.starts_on::text AS starts_on, p.name AS plan_name, p.price, ${JOINED} AS joined FROM vip_invites i JOIN plans p ON p.id = i.plan_id`;
+/** Clients Rey set up who haven't added a card yet. */
+export const listInvites = () => rows<Invite>(`${INVITE} WHERE NOT ${JOINED} ORDER BY i.created_at DESC LIMIT 200`);
+export const getInvite = async (id: string) => (await rows<Invite & { joined: boolean }>(`${INVITE} WHERE i.id = $1`, [id]))[0] ?? null;
+export const removeInvite = (id: string) => rows("DELETE FROM vip_invites WHERE id = $1", [id]);
+/** False when the plan was deleted. */
+export const addInvite = async (i: InviteInput) => (await rows(
+  "INSERT INTO vip_invites (plan_id, name, phone, starts_on) SELECT id, $2, $3, $4 FROM plans WHERE id = $1 RETURNING id", [i.plan_id, i.name, i.phone, i.starts_on])).length === 1;
 
 export const listPayments = () => rows(
   `SELECT p.id, p.provider, p.cents, p.paid_at, COALESCE(b.name, m.name, '') AS name, COALESCE(m.plan_name, b.package_name, '') AS what

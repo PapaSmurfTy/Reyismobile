@@ -6,9 +6,10 @@ import Stripe from "stripe";
 import { sendBookingAlerts } from "../lib/booking-alerts.ts";
 import { forBot, keyMatches, SAMPLE } from "../lib/bot.ts";
 import { providers } from "../lib/payments.ts";
-import { consentText, dueNow, parsePlan, STARTING_PLANS } from "../lib/plans.ts";
+import { consentText, dueNow, longDate, parseInvite, parsePlan, START_DAYS_AHEAD, startingOn, STARTING_PLANS } from "../lib/plans.ts";
 import { addDays, riversideNow } from "../lib/schedule.ts";
 import { lock, unlock } from "../lib/secret-box.ts";
+import { trial } from "../lib/stripe.ts";
 import * as store from "../lib/store.ts";
 import admin from "../netlify/functions/admin.mts";
 import botApi from "../netlify/functions/bot-bookings.mts";
@@ -84,6 +85,27 @@ test("plans need a name, a price and sensible free days", () => {
   assert.equal(parsePlan({ name: "VIP", price: 99.5, free_days: 0 }).ok, false);
   assert.equal(parsePlan({ name: "VIP", price: 99, free_days: 40 }).ok, false);
   assert.match(consentText(STARTING_PLANS[0], "stripe", "2026-12-24"), /^\$0 today\. My card is charged \$149 on January 7, 2027, then \$149 every month/);
+});
+
+test("Rey picks a real start day from today to 90 days out", () => {
+  const invite = { name: "Test Client", phone: "(951) 555-0143", plan_id: "vip-clean" };
+  const day = (starts_on: unknown) => parseInvite({ ...invite, starts_on }, "2027-02-10").ok;
+  assert.deepEqual(["2027-02-10", "2027-02-28", addDays("2027-02-10", START_DAYS_AHEAD)].map(day), [true, true, true]);
+  assert.deepEqual(["2027-02-09", addDays("2027-02-10", START_DAYS_AHEAD + 1), "2027-02-30", "", undefined, "soon"].map(day), Array(6).fill(false));
+  assert.equal(parseInvite({ ...invite, phone: "123", starts_on: "2027-02-10" }, "2027-02-10").ok, false);
+  const plan = STARTING_PLANS[0];
+  assert.match(consentText(startingOn(plan, "2027-03-20", "2027-02-10"), "stripe", "2027-02-10"), /^\$0 today\. My card is charged \$149 on March 20, 2027, then/);
+  assert.match(consentText(startingOn(plan, "2027-02-01", "2027-02-10"), "stripe", "2027-02-10"), /^My card is charged \$149 today, then/);
+});
+
+test("Stripe gets the exact day when it's far enough away, and a day count when it isn't", () => {
+  const now = Date.parse("2027-03-10T18:00:00Z");
+  assert.deepEqual(trial({ freeDays: 0, startsOn: "2027-03-10" }, now), {});
+  assert.deepEqual(trial({ freeDays: 1, startsOn: "2027-03-11" }, now), { trial_period_days: 1 });
+  assert.deepEqual(trial({ freeDays: 14 }, now), { trial_period_days: 14 });
+  // Still the same Riverside day after the clocks change.
+  const { trial_end } = trial({ freeDays: 10, startsOn: "2027-03-20" }, now);
+  assert.equal(riversideNow(new Date(trial_end! * 1000)), "2027-03-20T13:00");
 });
 
 test("Stripe messages count only when Stripe signed them", async () => {
@@ -189,6 +211,34 @@ test("with Whop connected: a deposit books after payment, then the balance link 
   assert.ok(calls.some((c) => c.url.endsWith("/memberships/mem_1/cancel")));
   assert.equal((await membership(new Request(`${SITE}/api/membership/${"0".repeat(36)}`), context({ token: "0".repeat(36) }))).status, 404);
 
+  // A client Rey set up by hand is charged first on the day Rey picked.
+  const starts_on = addDays(today, 21);
+  assert.equal(await store.addInvite({ plan_id: "gone", name: "Test Client", phone: "9515550143", starts_on }), false);
+  assert.equal(await store.addInvite({ plan_id: "vip-protect", name: "Test Client", phone: "9515550143", starts_on }), true);
+  const [invite] = await store.listInvites();
+  assert.deepEqual([invite.starts_on, invite.plan_name, invite.price], [starts_on, "VIP Protect", 249]);
+  const open = (id: string) => membership(new Request(`${SITE}/api/membership?invite=${id}`), context());
+  const seen = await (await open(invite.id)).json();
+  assert.equal(seen.plans.length, 1);
+  assert.equal(seen.invite.name, "Test Client");
+  assert.ok(seen.plans[0].terms.includes(`$249 on ${longDate(starts_on)}`));
+  const accept = (agreed: string) => membership(post("/api/membership", { ...customer, planId: "vip-clean", invite: invite.id, agreed }), context());
+  assert.equal((await accept(plans[0].terms)).status, 409, "the self-serve terms don't count for this link");
+  assert.equal((await accept(seen.plans[0].terms)).status, 200);
+  const invited = calls.at(-1)!.body;
+  assert.deepEqual([invited.variant.renewal_price, invited.variant.trial_period_days], [249, 21]);
+  assert.equal((await store.listInvites()).length, 1, "still waiting until the card is saved");
+  whopMember = { id: "mem_2", status: "trialing", metadata: invited.metadata, cancel_at_period_end: false, current_period_end: `${starts_on}T20:00:00Z` };
+  await report("membership.activated", { id: "mem_2" });
+  assert.equal((await store.listInvites()).length, 0);
+  assert.equal((await open(invite.id)).status, 409);
+  assert.equal((await accept(seen.plans[0].terms)).status, 409, "the link works once");
+  await store.addInvite({ plan_id: "vip-clean", name: "Test Client", phone: "9515550143", starts_on });
+  const [second] = await store.listInvites();
+  await store.removeInvite(second.id);
+  assert.equal((await open(second.id)).status, 404);
+  assert.equal((await open("nonsense")).status, 404);
+
   await store.forgetConnection("whop");
   assert.equal((await store.getSettings()).charge, "nothing");
 });
@@ -201,7 +251,7 @@ const adminAs = (cookie: string, method = "GET", resource = "overview", id?: str
 
 test("every admin request is refused without a sign-in", async () => {
   const routes = [["GET", "overview"], ["PUT", "settings"], ["POST", "packages"], ["DELETE", "packages", "simple"], ["PUT", "addons", "headlights"], ["DELETE", "plans", "clean"], ["PUT", "accounts", "stripe"],
-    ["DELETE", "accounts", "whop"], ["DELETE", "members", "x"], ["POST", "payment-requests"], ["PUT", "sections"], ["PUT", "banner"], ["PATCH", "bookings", "x"], ["POST", "time-off"], ["DELETE", "time-off", "1"], ["POST", "messages"]];
+    ["DELETE", "accounts", "whop"], ["DELETE", "members", "x"], ["POST", "invites"], ["DELETE", "invites", "x"], ["POST", "payment-requests"], ["PUT", "sections"], ["PUT", "banner"], ["PATCH", "bookings", "x"], ["POST", "time-off"], ["DELETE", "time-off", "1"], ["POST", "messages"]];
   for (const [method, resource, id] of routes)
     for (const cookie of ["", "__Host-rey_admin=", "__Host-rey_admin=made-up"]) assert.equal((await adminAs(cookie, method, resource, id)).status, 401, `${method} ${resource}`);
   assert.equal((await auth("PATCH", { current: "x", password: "another-long-one" })).status, 401);

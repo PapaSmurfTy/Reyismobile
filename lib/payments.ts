@@ -14,7 +14,8 @@ export type Change =
   | { type: "member"; tags: Tags; subscriptionId: string; status: MemberStatus; nextCharge: string | null; ending: boolean };
 
 export type Order = { cents: number; title: string; tags: Tags; successUrl: string; cancelUrl: string; expiresInMinutes?: number };
-export type Signup = { price: number; freeDays: number; title: string; tags: Tags; successUrl: string; cancelUrl: string };
+/** startsOn is the exact day of the first charge, when Rey picked one. freeDays always matches it. */
+export type Signup = { price: number; freeDays: number; startsOn?: string; title: string; tags: Tags; successUrl: string; cancelUrl: string };
 
 export type Provider = {
   keyLooksRight(key: string): boolean;

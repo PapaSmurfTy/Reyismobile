@@ -1,7 +1,7 @@
 import { addonPrice, CATEGORIES, escapeHtml as esc, isCurrent, onSale, shortDate, timeLabel, type Addon, type Banner, type Catalog, type Category, type Package } from "../lib/catalog.ts";
 import { parseAddon, parseBanner, parsePackage } from "../lib/catalog-input.ts";
-import { cycle, parsePlan, PROVIDERS, type Charge, type Plan, type ProviderName } from "../lib/plans.ts";
-import type { Account, Member, Settings } from "../lib/store.ts";
+import { cycle, longDate, parseInvite, parsePlan, PROVIDERS, START_DAYS_AHEAD, type Charge, type Plan, type ProviderName } from "../lib/plans.ts";
+import type { Account, Invite, Member, Settings } from "../lib/store.ts";
 import { addDays, addMinutes, clock, CLOSE, OPEN, riversideNow, shortDay as dayName } from "../lib/schedule.ts";
 import { keepSample, sampleData } from "./admin-sample.ts";
 
@@ -13,7 +13,7 @@ export type Booking = {
 export type Overview = Catalog & {
   banner: Banner;
   settings: Settings; bookings: Booking[];
-  accounts: Account[]; plans: Plan[]; members: Member[];
+  accounts: Account[]; plans: Plan[]; members: Member[]; invites: Invite[];
   payments: { id: string; provider: ProviderName; cents: number; paid_at: string; name: string; what: string }[];
   timeOff: { id: number; starts_at: string; ends_at: string }[];
   messages: { id: number; phone: string; body: string; created_at: string }[];
@@ -310,11 +310,31 @@ function memberCard(m: Member) {
       ${m.ending ? "" : '<button class="link" data-do="end-plan">Cancel plan</button>'}`}</div></article>`;
 }
 
+function inviteForm() {
+  const today = riversideNow().slice(0, 10);
+  const plans = data.plans.filter((p) => !p.hidden);
+  return `<form class="set edit" data-form="invite"><h2>Set up a VIP client</h2><p>You pick the plan and the day billing starts. They get a link to check it and add their own card.</p>
+    <div class="fields">${field("Client’s name", "name", "", 'required maxlength="80" autocomplete="off"')}${field("Cell phone", "phone", "", 'type="tel" inputmode="tel" required autocomplete="off"')}
+      <label class="f">Plan<select name="plan_id">${plans.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}, $${p.price} a month</option>`).join("")}</select></label>
+      ${field("Billing starts on", "starts_on", addDays(today, plans[0].free_days), `type="date" min="${today}" max="${addDays(today, START_DAYS_AHEAD)}" required`)}
+      <p class="fine wide">Their card is charged that day, then ${cycle(data.settings.payment_provider!)}.</p></div>
+    <div class="edit-end"><button class="btn btn-main">Save client</button><button type="button" class="btn btn-soft" data-edit="">Close without saving</button></div></form>`;
+}
+
+function inviteCard(i: Invite) {
+  const late = i.starts_on < riversideNow().slice(0, 10);
+  return `<article class="job" data-invite="${i.id}">
+    <div class="when">${esc(i.plan_name)}<small>$${i.price} ${cycle(data.settings.payment_provider ?? "stripe")}</small></div>
+    <div><h3>${esc(i.name)} ${tag("Needs to add card", "warn")}</h3><p>${late ? `Billing was set for ${longDate(i.starts_on)}. If they join now, they’re charged that day. To pick a new day, remove this and set them up again.` : `Billing starts ${longDate(i.starts_on)}.`}</p><p><a href="tel:+1${i.phone}">${phoneText(i.phone)}</a></p></div>
+    <div class="side"><button class="btn btn-main" data-do="invite-link">Text them the link</button><button class="link" data-do="remove-invite">Remove</button></div></article>`;
+}
+
 function vipPage() {
   const connected = data.settings.payment_provider;
   const paying = data.members.filter((m) => m.status !== "canceled" && !m.ending);
-  const members = `${connected ? "" : '<p class="empty">Connect Stripe or Whop under Settings, and people can join and pay on your site. Until then, the VIP buttons text you.</p>'}
-    ${connected && !data.members.length ? '<p class="empty">No members yet. They show up here after they join on your site.</p>' : ""}${data.members.map(memberCard).join("")}`;
+  const setUp = !connected || !data.plans.some((p) => !p.hidden) ? "" : editing === "invites/new" ? inviteForm() : '<button class="btn btn-main add" data-edit="invites/new">Set up a VIP client</button>';
+  const members = `${setUp}${connected ? "" : '<p class="empty">Connect Stripe or Whop under Settings, and people can join and pay on your site. Until then, the VIP buttons text you.</p>'}
+    ${connected && !data.members.length && !data.invites.length ? '<p class="empty">No members yet. They show up here after they join on your site.</p>' : ""}${data.invites.map(inviteCard).join("")}${data.members.map(memberCard).join("")}`;
   const plans = itemList("plans", data.plans, (p, i) => itemRow("plans", p, i, data.plans.length, `$${p.price} a month · ${p.free_days ? `first charge after ${p.free_days} days` : "charged when they join"}`, ""), planEditor, "Add a plan");
   return `<h1>VIP</h1><p>${paying.length} ${paying.length === 1 ? "member" : "members"}, worth <b>${money(paying.reduce((sum, m) => sum + m.price, 0) * 100)}</b> a month once their free days end.</p>
     ${subTabs("VIP", "vip", vipView, [["members", "Members"], ["plans", "Plans"]])}${vipView === "members" ? members : plans}`;
@@ -496,6 +516,19 @@ app.addEventListener("click", async (event) => {
     draw();
     app.querySelector<HTMLInputElement>("[name=amount]")?.focus();
   }
+  const invite = data.invites.find((i) => i.id === target.closest<HTMLElement>("[data-invite]")?.dataset.invite);
+  if (invite && d.do === "invite-link") {
+    const start = invite.starts_on > riversideNow().slice(0, 10) ? `, starting ${longDate(invite.starts_on)}` : "";
+    openText(invite.phone, `Hi ${invite.name.split(" ")[0]}, it's Rey. Your ${invite.plan_name} plan is ready: $${invite.price} ${cycle(data.settings.payment_provider ?? "stripe")}${start}. Check it and add your card here: ${location.origin}/join/?invite=${invite.id}`);
+  }
+  if (invite && d.do === "remove-invite") {
+    if (!d.sure) {
+      d.sure = "1";
+      target.textContent = "Tap again to remove";
+      return toast("Their link stops working. Nothing was charged.");
+    }
+    if (await change("DELETE", `invites/${invite.id}`, undefined, () => { data.invites = data.invites.filter((i) => i !== invite); })) toast("Removed.");
+  }
   const member = data.members.find((m) => m.id === target.closest<HTMLElement>("[data-member]")?.dataset.member);
   if (member && d.do === "plan-link") {
     openText(member.phone, `Hi ${member.name.split(" ")[0]}, it's Rey. Here's your private link to see or cancel your ${member.plan_name} plan: ${location.origin}/join/?member=${member.token}`);
@@ -559,6 +592,16 @@ app.addEventListener("submit", async (event) => {
       data.settings.payment_provider ??= name;
     }, true);
     if (ok) { connecting = ""; draw(); toast(`${PROVIDERS[name]} is connected.`); } else { button.disabled = false; button.textContent = `Connect ${PROVIDERS[name]}`; }
+    return;
+  }
+  if (target.dataset.form === "invite") {
+    const parsed = parseInvite(Object.fromEntries(form), riversideNow().slice(0, 10));
+    if (!parsed.ok) return toast(parsed.error);
+    const plan = data.plans.find((p) => p.id === parsed.value.plan_id)!;
+    const button = target.querySelector("button")!;
+    button.disabled = true;
+    const ok = await change("POST", "invites", parsed.value, () => { data.invites.unshift({ ...parsed.value, id: `sample-${Date.now()}`, plan_name: plan.name, price: plan.price }); }, true);
+    if (ok) toast("Saved. Now text them the link."); else button.disabled = false;
     return;
   }
   if (target.dataset.form === "ask") {

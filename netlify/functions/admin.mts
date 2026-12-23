@@ -4,7 +4,7 @@ import { usPhone } from "../../lib/booking-input.ts";
 import { fromThisSite, isUuid, json, problem, readJson } from "../../lib/http.ts";
 import { parseAddon, parseBanner, parsePackage, parseSections } from "../../lib/catalog-input.ts";
 import { isProvider, ProviderError, providers } from "../../lib/payments.ts";
-import { parsePlan, PROVIDERS } from "../../lib/plans.ts";
+import { parseInvite, parsePlan, PROVIDERS } from "../../lib/plans.ts";
 import { riversideNow } from "../../lib/schedule.ts";
 import { lock } from "../../lib/secret-box.ts";
 import * as store from "../../lib/store.ts";
@@ -16,10 +16,10 @@ const CHARGES = ["nothing", "deposit", "full"];
 
 async function overview() {
   await store.releaseExpiredHolds();
-  const [settings, bookings, timeOff, messages, catalog, banner, accounts, plans, members, payments] = await Promise.all([
+  const [settings, bookings, timeOff, messages, catalog, banner, accounts, plans, members, payments, invites] = await Promise.all([
     store.getSettings(), store.listBookings(), store.listTimeOff(riversideNow().slice(0, 10)), store.listMessages(), store.getCatalog(), store.getBanner(),
-    store.listAccounts(), store.getPlans(), store.listMembers(), store.listPayments()]);
-  return json({ settings, bookings, timeOff, messages, ...catalog, banner, accounts, plans, members, payments });
+    store.listAccounts(), store.getPlans(), store.listMembers(), store.listPayments(), store.listInvites()]);
+  return json({ settings, bookings, timeOff, messages, ...catalog, banner, accounts, plans, members, payments, invites });
 }
 
 async function updateSettings(body: any) {
@@ -81,6 +81,14 @@ async function cancelMember(id: string | undefined) {
   return json({ ok: true });
 }
 
+/** The client adds their own card from a private link, so Rey never handles card numbers. */
+async function inviteMember(body: any) {
+  if (!(await store.getSettings()).payment_provider) return problem("Connect Stripe or Whop first.", 409);
+  const parsed = parseInvite(body, riversideNow().slice(0, 10));
+  if (!parsed.ok) return problem(parsed.error, 400);
+  return (await store.addInvite(parsed.value)) ? json({ ok: true }) : problem("That plan was deleted. Pick another one.", 409);
+}
+
 async function askForPayment(req: Request, bookingId: unknown, cents: unknown) {
   if (!isUuid(bookingId)) return problem("Unknown booking.", 400);
   if (!isWhole(cents, 100, 500000)) return problem("Pick an amount from $1 to $5,000.", 400);
@@ -124,6 +132,11 @@ export default async (req: Request, context: Context) => {
   if (route === "PUT accounts") return connectAccount(req, id, body);
   if (route === "DELETE accounts") return disconnectAccount(id);
   if (route === "DELETE members") return cancelMember(id);
+  if (route === "POST invites") return inviteMember(body);
+  if (route === "DELETE invites" && isUuid(id)) {
+    await store.removeInvite(id!);
+    return json({ ok: true });
+  }
   if (route === "POST payment-requests") return askForPayment(req, body?.booking_id, body?.cents);
   if (route === "PUT sections") {
     const parsed = parseSections(body);

@@ -1,5 +1,6 @@
 import { parseContact } from "../lib/booking-input.ts";
 import { CITIES, escapeHtml as esc } from "../lib/catalog.ts";
+import type { Contact } from "../lib/booking-input.ts";
 import type { Plan } from "../lib/plans.ts";
 import { clearFieldError, contactFields, showFieldError } from "./contact-form.ts";
 
@@ -22,9 +23,10 @@ async function ask(method: string, path: string, body?: unknown) {
   return result;
 }
 
-function showOffers(plans: Offer[]) {
+/** With an invite, Rey already picked the plan and the day of the first charge. */
+function showOffers(plans: Offer[], invite?: Pick<Contact, "name" | "phone">) {
   let plan = plans.find((p) => p.id === params.get("plan")) ?? plans[0];
-  root.innerHTML = `<h1>Join VIP</h1><p>A detail every two weeks, billed automatically. Cancel online any time.</p>
+  root.innerHTML = `<h1>${invite ? `Your VIP plan, ${esc(invite.name.split(" ")[0])}` : "Join VIP"}</h1><p>${invite ? "Rey set this up for you. Check it, then add your card." : "A detail every two weeks, billed automatically. Cancel online any time."}</p>
     ${params.has("canceled") ? '<p class="err" role="status">You haven’t joined yet, and nothing was charged. Pick up where you left off.</p>' : ""}
     <form novalidate>
       <fieldset class="card"><legend><h2>1. Your plan</h2></legend><div>${plans.map((p) =>
@@ -40,6 +42,10 @@ function showOffers(plans: Offer[]) {
     $(".submit").textContent = `Join ${plan.name}`;
   };
   draw();
+  if (invite) {
+    $<HTMLInputElement>("[name=name]").value = invite.name;
+    $<HTMLInputElement>("[name=phone]").value = invite.phone;
+  }
   root.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
     if (input.name !== "planId") return;
@@ -59,7 +65,7 @@ function showOffers(plans: Offer[]) {
     const button = $<HTMLButtonElement>(".submit");
     button.disabled = true;
     try {
-      const { url } = await ask("POST", "", { ...form, agreed: plan.terms });
+      const { url } = await ask("POST", "", { ...form, agreed: plan.terms, invite: invite && params.get("invite") });
       if (url) location.href = url;
     } catch (error) {
       setError((error as Error).message);
@@ -114,8 +120,9 @@ async function start() {
   const token = params.get("member");
   try {
     if (token) return await loadMine(token);
-    const { plans } = await ask("GET", "");
-    if (plans.length) showOffers(plans); else message("Join by text.", "Text Rey the plan you want, and you’ll get set up.");
+    const invite = params.get("invite");
+    const { plans, invite: client } = await ask("GET", invite ? `?invite=${encodeURIComponent(invite)}` : "");
+    if (plans.length) showOffers(plans, client); else message("Join by text.", "Text Rey the plan you want, and you’ll get set up.");
   } catch (error) {
     message("That didn’t load.", esc((error as Error).message));
   }

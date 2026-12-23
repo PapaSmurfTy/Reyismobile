@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { ProviderError, type Change, type Connection, type MemberStatus, type Provider } from "./payments.ts";
+import { ProviderError, type Change, type Connection, type MemberStatus, type Provider, type Signup } from "./payments.ts";
 
 const EVENTS = [
   "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.expired",
@@ -13,6 +13,14 @@ const STATUS: Partial<Record<Stripe.Subscription.Status, MemberStatus>> = {
 };
 const day = (seconds: number | null | undefined) => (seconds ? new Date(seconds * 1000).toISOString() : null);
 const idOf = (x: string | { id: string } | null | undefined) => (typeof x === "string" ? x : x?.id ?? null);
+
+/** Stripe takes an exact end only when it's at least 48 hours away. Closer than that, it counts days from when the card is saved. */
+export function trial({ freeDays, startsOn }: Pick<Signup, "freeDays" | "startsOn">, now = Date.now()) {
+  if (!freeDays) return {};
+  // Midday in Riverside, so the charge lands on the chosen day all year.
+  const middayAt = startsOn ? Date.parse(`${startsOn}T20:00:00Z`) : 0;
+  return middayAt > now + 49 * 3_600_000 ? { trial_end: middayAt / 1000 } : { trial_period_days: freeDays };
+}
 
 /** Always reads the subscription fresh, because webhooks can arrive out of order. */
 async function memberChange(api: Stripe, id: string): Promise<Change[]> {
@@ -58,7 +66,7 @@ export const stripe: Provider = {
     const session = await client(c.key).checkout.sessions.create({
       mode: "subscription", metadata: s.tags,
       line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: s.price * 100, recurring: { interval: "month" }, product_data: { name: s.title } } }],
-      subscription_data: { metadata: s.tags, ...(s.freeDays ? { trial_period_days: s.freeDays } : {}) },
+      subscription_data: { metadata: s.tags, ...trial(s) },
       success_url: s.successUrl, cancel_url: s.cancelUrl,
     });
     return session.url!;
