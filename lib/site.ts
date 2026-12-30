@@ -68,3 +68,6 @@ export function businessData(site: string, c: Catalog, plans: Plan[], today: str
     },
   ];
 }
+
+/** Only these sites may show ours in a frame. PrimeSites has a live view in its case study. */
+export const FRAME_ANCESTORS = "frame-ancestors 'self' https://primesites.io https://www.primesites.io";

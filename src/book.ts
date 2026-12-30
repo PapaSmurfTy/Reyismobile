@@ -1,6 +1,6 @@
 import { addonPrice, CATEGORIES, CITIES, escapeHtml as esc, isCurrent, priceHtml, priceNow, savingText, timeLabel, totalMinutes, type Banner, type Catalog, type Package } from "../lib/catalog.ts";
 import { parseBooking } from "../lib/booking-input.ts";
-import { clearFieldError, contactFields, showFieldError } from "./contact-form.ts";
+import { clearFieldError, contactFields, isLiveView, LIVE_VIEW_NOTE, showFieldError } from "./contact-form.ts";
 import type { Charge } from "../lib/plans.ts";
 import { clock, CLOSE, OPEN, riversideNow, shortDay, type Day } from "../lib/schedule.ts";
 
@@ -223,6 +223,7 @@ async function submit(event: Event) {
     showError("");
     return showFieldError($(`[name="${checked.field}"]`), checked.error);
   }
+  if (isLiveView) return showError(LIVE_VIEW_NOTE);
   const button = $<HTMLButtonElement>(".submit");
   button.disabled = true;
   showError("");

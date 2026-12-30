@@ -17,6 +17,14 @@
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+    # PrimeSites shows a live view of this site in its case study. Keep in step with FRAME_ANCESTORS in lib/site.ts.
+    Content-Security-Policy = "frame-ancestors 'self' https://primesites.io https://www.primesites.io"
+
+# Rey's admin never loads inside another website.
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    Content-Security-Policy = "frame-ancestors 'self'"
     X-Frame-Options = "SAMEORIGIN"
 
 [[headers]]

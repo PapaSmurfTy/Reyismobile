@@ -1,3 +1,7 @@
+/** True in the live view on primesites.io, where visitors look around but nothing they send should reach Rey. */
+export const isLiveView = window.top !== window.self;
+export const LIVE_VIEW_NOTE = "This is a live view, so nothing was sent to Rey. To book for real, open the site in its own tab.";
+
 /** Puts a message on the form field itself and takes the customer there. */
 export function showFieldError(input: HTMLElement, message: string) {
   const note = document.createElement("span");

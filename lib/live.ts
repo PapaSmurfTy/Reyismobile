@@ -3,7 +3,7 @@ import { offered, STARTING_CATALOG, type Banner, type Catalog } from "./catalog.
 import type { Live } from "./home.ts";
 import { STARTING_PLANS } from "./plans.ts";
 import { nextOpening, riversideNow } from "./schedule.ts";
-import { SITE_IS_PUBLIC } from "./site.ts";
+import { FRAME_ANCESTORS, SITE_IS_PUBLIC } from "./site.ts";
 import { getBanner, getBusy, getCatalog, getPlans, getSettings } from "./store.ts";
 
 export type PageData = { catalog: Catalog; banner: Banner; today: string; live: Live; fresh: boolean };
@@ -34,5 +34,5 @@ export const page = (html: string, fresh: boolean) => new Response(html, { heade
   "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=0, must-revalidate",
   "Netlify-CDN-Cache-Control": fresh ? "public, max-age=30, stale-while-revalidate=300" : "no-store",
   ...(!SITE_IS_PUBLIC && { "X-Robots-Tag": "noindex" }),
-  "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Content-Type-Options": "nosniff", "Content-Security-Policy": FRAME_ANCESTORS, "Referrer-Policy": "strict-origin-when-cross-origin",
 } });

@@ -2,7 +2,7 @@ import { parseContact } from "../lib/booking-input.ts";
 import { CITIES, escapeHtml as esc } from "../lib/catalog.ts";
 import type { Contact } from "../lib/booking-input.ts";
 import type { Plan } from "../lib/plans.ts";
-import { clearFieldError, contactFields, showFieldError } from "./contact-form.ts";
+import { clearFieldError, contactFields, isLiveView, LIVE_VIEW_NOTE, showFieldError } from "./contact-form.ts";
 
 type Offer = Plan & { terms: string };
 type Mine = { status: "started" | "trialing" | "active" | "past_due" | "canceled"; ending: boolean; plan_name: string; price: number; next_charge_at: string | null; first: string };
@@ -62,6 +62,7 @@ function showOffers(plans: Offer[], invite?: Pick<Contact, "name" | "phone">) {
     const contact = parseContact(form);
     if (!contact.ok) return showFieldError($(`[name="${contact.field}"]`), contact.error);
     if (!form.agreed) return showFieldError($("[name=agreed]"), "Tick the box to agree to the monthly charge.");
+    if (isLiveView) return setError(LIVE_VIEW_NOTE);
     const button = $<HTMLButtonElement>(".submit");
     button.disabled = true;
     try {
